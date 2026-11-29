@@ -42,13 +42,18 @@ async function writeDisk(key, value, expires) {
   }
 }
 
-async function fetchWithTimeout(url, { timeout = 16000, ...options } = {}) {
+async function fetchWithTimeout(url, { timeout = 16000, signal, ...options } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const abort = () => controller.abort(signal.reason);
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
+
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
 }
 
@@ -63,6 +68,7 @@ async function fetchJson(url, options = {}, attempt = 0) {
     }
     return await response.json();
   } catch (err) {
+    if (options.signal?.aborted) throw err;
     if (attempt < 2 && (err.name === 'AbortError' || err.code === 'UND_ERR_CONNECT_TIMEOUT' || err.name === 'TypeError')) {
       await new Promise((r) => setTimeout(r, 400 + attempt * 600));
       return fetchJson(url, options, attempt + 1);
@@ -267,9 +273,11 @@ export async function compareVersions(ref, translations = []) {
   });
 }
 
-export async function search(translation, query, { limit = 20, whole = false } = {}) {
+export async function search(translation, query, { limit = 20, whole = false, signal } = {}) {
   const q = String(query || '').trim().slice(0, 160);
   if (!q) return [];
+
+  if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
 
   const local = await getLocalTranslation(translation);
   if (local) {
@@ -277,22 +285,29 @@ export async function search(translation, query, { limit = 20, whole = false } =
   }
 
   const tr = assertTranslation(translation);
-  const key = `search:${tr}:${whole ? 'w' : 's'}:${q.toLowerCase()}`;
-  const rows = await cached(
-    key,
-    60 * 60 * 1000,
-    async () => {
-      const url = new URL(`${BIBLE_BASE}/v2/find/${tr}`);
-      url.searchParams.set('search', q);
-      url.searchParams.set('match_case', 'false');
-      url.searchParams.set('match_whole', whole ? 'true' : 'false');
-      url.searchParams.set('limit', String(limit));
-      url.searchParams.set('page', '1');
-      const data = await fetchJson(url.toString());
-      return Array.isArray(data?.results) ? data.results : [];
-    },
-    { disk: false },
-  );
+  const key = `search:${tr}:${whole ? 'w' : 's'}:${limit}:${q.toLowerCase()}`;
+  const loadRows = async (requestSignal) => {
+    const url = new URL(`${BIBLE_BASE}/v2/find/${tr}`);
+    url.searchParams.set('search', q);
+    url.searchParams.set('match_case', 'false');
+    url.searchParams.set('match_whole', whole ? 'true' : 'false');
+    url.searchParams.set('limit', String(limit));
+    url.searchParams.set('page', '1');
+    const data = await fetchJson(url.toString(), { signal: requestSignal });
+    return Array.isArray(data?.results) ? data.results : [];
+  };
+  let rows;
+  if (signal) {
+    const hit = mem.get(key);
+    if (hit && hit.expires > Date.now()) rows = hit.value;
+    else {
+      rows = await loadRows(signal);
+      mem.set(key, { value: rows, expires: Date.now() + 60 * 60 * 1000 });
+    }
+  } else {
+    rows = await cached(key, 60 * 60 * 1000, () => loadRows(), { disk: false });
+  }
+
   return rows
     .filter((row) => row && row.text)
     .map((row) => ({

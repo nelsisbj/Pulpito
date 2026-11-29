@@ -9,7 +9,7 @@ import {
 import { detectTags } from '../src/services/tags.js';
 import { calculateWpm, sermonMetrics } from '../src/services/timing.js';
 import { cleanVerseText, countWords, sanitizeHtml, stripHtml } from '../src/lib/html.js';
-import { scorePhrase } from '../src/services/suggest.js';
+import { scorePhrase, suggestVerse } from '../src/services/suggest.js';
 import { crossReferences } from '../src/providers/crossrefs.js';
 import { getStudyNotes } from '../src/providers/commentary.js';
 import { renderPrintHtml } from '../src/services/pdf.js';
@@ -154,6 +154,55 @@ test('pontuação de citação', () => {
   assert.equal(scorePhrase('Porque Deus amou o mundo', verse), 1);
   assert.ok(scorePhrase('Deus amou o mundo', verse) > 0.9);
   assert.ok(scorePhrase('totalmente outra coisa', verse) < 0.5);
+});
+
+test('autocompletar busca na tradução selecionada sem consultar ARA como fallback', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({
+      results: [{
+        translation: 'NAA',
+        book: 43,
+        chapter: 3,
+        verse: 16,
+        text: 'trecho exclusivo para validar a busca na tradução selecionada',
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const result = await suggestVerse('trecho exclusivo para validar', { translation: 'NAA' });
+    assert.equal(result.match.translation, 'NAA');
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/v2\/find\/NAA\?/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('autocompletar identifica a passagem pela ARA e mostra o texto da versão selecionada', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify([
+      { verse: 16, text: 'Deus amou tanto o mundo que entregou seu Filho.' },
+      { verse: 17, text: 'Ele veio para salvar o mundo.' },
+    ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const result = await suggestVerse('Porque Deus amou', { translation: 'TEST' });
+    assert.equal(result.match.ref, 'João 3:16-17');
+    assert.equal(result.match.translation, 'TEST');
+    assert.match(result.match.text, /Deus amou tanto o mundo/);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /\/get-chapter\/TEST\/43\/3\//);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('referências cruzadas de João 3:16 incluem Romanos 5:8', async () => {

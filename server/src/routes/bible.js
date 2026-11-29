@@ -110,8 +110,12 @@ router.get('/search', asyncHandler(async (req, res) => {
 router.get('/suggest', asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim();
   const translation = req.query.translation || DEFAULT_TRANSLATION;
-  const data = await suggestVerse(q, { translation });
-  res.json(data);
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort();
+  });
+  const data = await suggestVerse(q, { translation, signal: controller.signal });
+  if (!controller.signal.aborted) res.json(data);
 }));
 
 router.get('/random', asyncHandler(async (req, res) => {

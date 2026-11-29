@@ -61,16 +61,15 @@ async function localizeMatch(raw, match, translation) {
   if (!translation || translation === 'ARA' || !match) return match;
   try {
     const verse = await getVerse(match, translation);
-    if (!verse?.text) return match;
-    const rescored = scorePhrase(raw, verse.text);
+    if (!verse?.text) return null;
     return {
       ...match,
       text: verse.text,
       translation,
-      score: Math.max(match.score, rescored),
+      score: Math.max(match.score, scorePhrase(raw, verse.text)),
     };
   } catch {
-    return match;
+    return null;
   }
 }
 
@@ -86,9 +85,9 @@ function pickBest(query, candidates) {
 
 /**
  * Sugere o versículo que o pregador começou a citar.
- * Primeiro tenta o índice local (rápido, offline); depois a busca semântica da API.
+ * Usa o índice local da ARA ou busca diretamente na tradução selecionada.
  */
-export async function suggestVerse(query, { translation = 'ARA' } = {}) {
+export async function suggestVerse(query, { translation = 'ARA', signal } = {}) {
   const raw = String(query || '').trim();
   if (raw.length < 8) return { query: raw, match: null, alternatives: [], source: 'none' };
 
@@ -102,43 +101,46 @@ export async function suggestVerse(query, { translation = 'ARA' } = {}) {
 
   const local = await loadQuotes();
   const localScored = pickBest(raw, local);
-  let match = localScored[0] || null;
-  if (match) match = await localizeMatch(raw, match, preferred);
+  const localMatch = localScored[0] || null;
+  let match = localMatch?.score >= 0.82
+    ? await localizeMatch(raw, localMatch, preferred)
+    : null;
+  let remoteScored = [];
   let source = 'local';
 
   if (!match || match.score < 0.82) {
     let remote = [];
     try {
-      remote = await search(preferred, raw, { limit: 12 });
+      remote = await search(preferred, raw, { limit: 12, signal });
     } catch {
-      /* tradução indisponível: tenta a ARA abaixo */
+      if (signal?.aborted) return { query: raw, match: null, alternatives: [], source: 'none' };
     }
-    if (!remote.length && preferred !== 'ARA') {
-      try {
-        remote = await search('ARA', raw, { limit: 12 });
-      } catch {
-        /* sem rede: mantém o índice local */
-      }
-    }
-    const remoteScored = pickBest(raw, remote);
+    remoteScored = pickBest(raw, remote);
     if (remoteScored[0] && (!match || remoteScored[0].score > match.score)) {
       match = remoteScored[0];
       source = 'remote';
     }
   }
 
+  if (!match && localMatch) {
+    match = await localizeMatch(raw, localMatch, preferred);
+  }
+
   if (!match || match.score < 0.6) {
     const value = {
       query: raw,
       match: null,
-      alternatives: localScored.slice(0, 3).map((q) => quoteToResult(q, q.score)),
+      alternatives: (preferred === 'ARA' ? localScored : remoteScored)
+        .slice(0, 3)
+        .map((q) => quoteToResult(q, q.score)),
       source: 'none',
     };
     recent.set(cacheKey, { at: Date.now(), value });
     return value;
   }
 
-  const alternatives = [...localScored, ...(match ? [match] : [])]
+  const candidates = preferred === 'ARA' ? [...localScored, ...remoteScored] : remoteScored;
+  const alternatives = [...candidates, ...(match ? [match] : [])]
     .filter((item) => item.ref !== match.ref)
     .filter((item, index, arr) => arr.findIndex((x) => x.ref === item.ref) === index)
     .slice(0, 3)
