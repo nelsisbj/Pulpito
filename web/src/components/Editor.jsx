@@ -582,7 +582,11 @@ export default function Editor({
       const result = await api.suggest(candidate, translation, controller.signal, { whole: quoted });
       if (controller.signal.aborted) return;
       const currentTail = textBeforeCaret(el, 300);
-      if (!currentTail || !currentTail.trimEnd().endsWith(candidate)) return;
+      const currentText = currentTail.trimEnd();
+      const candidateStillAtCaret = quoted
+        ? [candidate, `${candidate}"`, `${candidate}”`].some((suffix) => currentText.endsWith(suffix))
+        : currentText.endsWith(candidate);
+      if (!currentTail || !candidateStillAtCaret) return;
       if (result?.match && result.match.score >= 0.7 && result.match.text) {
         const rect = caretRect();
         if (!rect) return;

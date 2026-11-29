@@ -108,6 +108,14 @@ function pickBest(query, candidates) {
   return scored;
 }
 
+function pickExactPhrase(query, candidates) {
+  const phrase = normalizePhrase(query);
+  if (!phrase) return [];
+  return candidates
+    .filter((item) => normalizePhrase(item.text).includes(phrase))
+    .map((item) => ({ ...item, score: 1 }));
+}
+
 async function searchAcrossPortugueseVersions(query, signal) {
   const groups = await getVersions();
   const translations = [...new Set(
@@ -147,7 +155,7 @@ async function searchAcrossPortugueseVersions(query, signal) {
         signal: controllers[index].signal,
       }).then((rows) => {
         if (settled) return;
-        const match = pickBest(query, rows)[0];
+        const match = pickExactPhrase(query, rows)[0];
         if (match) {
           finish({ ...match, translation: match.translation || translation });
           return;

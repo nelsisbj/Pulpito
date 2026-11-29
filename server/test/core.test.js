@@ -250,6 +250,19 @@ test('busca entre aspas consulta várias versões e retorna a tradução em que 
     }
 
     const translation = requestUrl.pathname.split('/').pop();
+    if (translation === 'ARA') {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return new Response(JSON.stringify({
+        results: [{
+          translation,
+          book: 45,
+          chapter: 13,
+          verse: 13,
+          text: 'Não vivam como os que vivem de qualquer maneira.',
+        }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (translation === 'NTLH') await new Promise((resolve) => setTimeout(resolve, 15));
     return new Response(JSON.stringify({
       results: translation === 'NTLH'
         ? [{
