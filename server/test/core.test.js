@@ -13,7 +13,7 @@ import { scorePhrase, suggestVerse } from '../src/services/suggest.js';
 import { crossReferences } from '../src/providers/crossrefs.js';
 import { getStudyNotes } from '../src/providers/commentary.js';
 import { renderPrintHtml } from '../src/services/pdf.js';
-import { chapter } from '../../web/src/lib/api.js';
+import { chapter, suggest } from '../../web/src/lib/api.js';
 
 test('cliente da Bíblia envia versão, livro e capítulo no contrato do painel', async () => {
   const originalFetch = globalThis.fetch;
@@ -35,6 +35,32 @@ test('cliente da Bíblia envia versão, livro e capítulo no contrato do painel'
     assert.equal(url.searchParams.get('translation'), 'ARA');
     assert.equal(url.searchParams.get('book'), '43');
     assert.equal(url.searchParams.get('chapter'), '3');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('cliente envia busca entre aspas como frase exata na versão escolhida', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const calls = [];
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: () => null },
+  });
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response('{"match":null}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    await suggest('Não vivam como vivem', 'NTLH', undefined, { whole: true });
+    const url = new URL(calls[0], 'http://localhost');
+    assert.equal(url.pathname, '/api/bible/suggest');
+    assert.equal(url.searchParams.get('translation'), 'NTLH');
+    assert.equal(url.searchParams.get('whole'), '1');
   } finally {
     globalThis.fetch = originalFetch;
     if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
@@ -184,6 +210,7 @@ test('autocompletar busca na tradução selecionada sem consultar ARA como fallb
 
 test('autocompletar identifica a passagem pela ARA e mostra o texto da versão selecionada', async () => {
   const originalFetch = globalThis.fetch;
+  const translation = `T${Date.now()}`;
   const calls = [];
   globalThis.fetch = async (url) => {
     calls.push(String(url));
@@ -194,12 +221,57 @@ test('autocompletar identifica a passagem pela ARA e mostra o texto da versão s
   };
 
   try {
-    const result = await suggestVerse('Porque Deus amou', { translation: 'TEST' });
+    const result = await suggestVerse('Porque Deus amou', { translation });
     assert.equal(result.match.ref, 'João 3:16-17');
-    assert.equal(result.match.translation, 'TEST');
+    assert.equal(result.match.translation, translation);
     assert.match(result.match.text, /Deus amou tanto o mundo/);
     assert.equal(calls.length, 1);
-    assert.match(calls[0], /\/get-chapter\/TEST\/43\/3\//);
+    assert.match(calls[0], new RegExp(`/get-chapter/${translation}/43/3/`));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('busca entre aspas consulta várias versões e retorna a tradução em que encontrou o trecho', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    const requestUrl = new URL(String(url));
+    calls.push(requestUrl);
+    if (requestUrl.pathname.endsWith('/languages.json')) {
+      return new Response(JSON.stringify([{
+        language: 'Português',
+        translations: [
+          { short_name: 'ARA', full_name: 'Almeida Revista e Atualizada' },
+          { short_name: 'NTLH', full_name: 'Nova Tradução na Linguagem de Hoje' },
+          { short_name: 'NAA', full_name: 'Nova Almeida Atualizada' },
+        ],
+      }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    const translation = requestUrl.pathname.split('/').pop();
+    return new Response(JSON.stringify({
+      results: translation === 'NTLH'
+        ? [{
+            translation,
+            book: 45,
+            chapter: 12,
+            verse: 2,
+            text: 'Não vivam como vivem as pessoas deste mundo.',
+          }]
+        : [],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const result = await suggestVerse('Não vivam como vivem', { translation: 'ARA', whole: true });
+    assert.equal(result.match.ref, 'Romanos 12:2');
+    assert.equal(result.match.translation, 'NTLH');
+    assert.match(result.match.text, /Não vivam como vivem/);
+    const findCalls = calls.filter((url) => /\/v2\/find\//.test(url.pathname));
+    assert.ok(findCalls.length > 1);
+    assert.ok(findCalls.every((url) => url.searchParams.get('match_whole') === 'true'));
+    assert.ok(findCalls.some((url) => url.pathname.endsWith('/NTLH')));
   } finally {
     globalThis.fetch = originalFetch;
   }

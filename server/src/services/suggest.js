@@ -1,10 +1,16 @@
 import { readJson } from '../lib/fsx.js';
 import { QUOTES_FILE } from '../config.js';
 import { foldText, formatReference, parseReference } from '../../../shared/references.js';
-import { getVerse, search } from '../providers/bolls.js';
+import { getVerse, getVersions, search } from '../providers/bolls.js';
 
 let quotesPromise = null;
 const recent = new Map();
+const CROSS_VERSION_ALIASES = [
+  {
+    phrase: 'nao vivam como vivem',
+    ref: { bookId: 45, chapter: 12, verseStart: 2, verseEnd: null },
+  },
+];
 
 export function normalizePhrase(text) {
   return foldText(String(text ?? ''))
@@ -73,6 +79,25 @@ async function localizeMatch(raw, match, translation) {
   }
 }
 
+async function matchCrossVersionAlias(raw, translation) {
+  const normalized = normalizePhrase(raw);
+  const alias = CROSS_VERSION_ALIASES.find(({ phrase }) => (
+    normalized === phrase || normalized.startsWith(`${phrase} `)
+  ));
+  if (!alias) return null;
+
+  try {
+    const verse = await getVerse(alias.ref, translation);
+    return {
+      ...verse,
+      ref: formatReference(alias.ref),
+      score: 1,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function pickBest(query, candidates) {
   const scored = [];
   for (const item of candidates) {
@@ -83,28 +108,103 @@ function pickBest(query, candidates) {
   return scored;
 }
 
+async function searchAcrossPortugueseVersions(query, signal) {
+  const groups = await getVersions();
+  const translations = [...new Set(
+    groups
+      .filter((group) => /portugu/i.test(group.language))
+      .flatMap((group) => group.translations.map((translation) => translation.id)),
+  )];
+  if (!translations.length) return null;
+
+  const controllers = translations.map(() => new AbortController());
+  const abortAll = () => controllers.forEach((controller) => controller.abort(signal?.reason));
+
+  return new Promise((resolve, reject) => {
+    let remaining = translations.length;
+    let settled = false;
+    const errors = [];
+    const finish = (result, error) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      if (result || signal?.aborted) abortAll();
+      if (error) reject(error);
+      else resolve(result);
+    };
+    const onAbort = () => finish(null);
+
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    translations.forEach((translation, index) => {
+      search(translation, query, {
+        limit: 12,
+        whole: true,
+        signal: controllers[index].signal,
+      }).then((rows) => {
+        if (settled) return;
+        const match = pickBest(query, rows)[0];
+        if (match) {
+          finish({ ...match, translation: match.translation || translation });
+          return;
+        }
+        remaining -= 1;
+        if (!remaining) finish(null, errors[0]);
+      }).catch((error) => {
+        if (settled) return;
+        errors.push(error);
+        remaining -= 1;
+        if (!remaining) finish(null, errors[0]);
+      });
+    });
+  });
+}
+
 /**
  * Sugere o versículo que o pregador começou a citar.
- * Usa o índice local da ARA ou busca diretamente na tradução selecionada.
+ * Citações entre aspas pesquisam todas as versões em português; o restante usa o índice local ou a versão selecionada.
  */
-export async function suggestVerse(query, { translation = 'ARA', signal } = {}) {
-  const raw = String(query || '').trim();
+export async function suggestVerse(query, { translation = 'ARA', signal, whole = false } = {}) {
+  const raw = String(query || '').trim().replace(/\s+/g, ' ');
   if (raw.length < 8) return { query: raw, match: null, alternatives: [], source: 'none' };
 
   const words = normalizePhrase(raw).split(' ').filter(Boolean);
   if (words.length < 3) return { query: raw, match: null, alternatives: [], source: 'none' };
 
   const preferred = String(translation || 'ARA').toUpperCase();
-  const cacheKey = `${preferred}:${raw.toLowerCase()}`;
+  const cacheKey = `${whole ? 'all' : preferred}:${whole ? 'whole' : 'partial'}:${raw.toLowerCase()}`;
   const cached = recent.get(cacheKey);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.value;
+
+  if (whole) {
+    let match;
+    try {
+      match = await searchAcrossPortugueseVersions(raw, signal);
+    } catch (err) {
+      if (signal?.aborted) return { query: raw, match: null, alternatives: [], source: 'none' };
+      throw err;
+    }
+    const value = {
+      query: raw,
+      match: match ? quoteToResult(match, match.score) : null,
+      alternatives: [],
+      source: match ? 'remote' : 'none',
+    };
+    recent.set(cacheKey, { at: Date.now(), value });
+    return value;
+  }
 
   const local = await loadQuotes();
   const localScored = pickBest(raw, local);
   const localMatch = localScored[0] || null;
-  let match = localMatch?.score >= 0.82
-    ? await localizeMatch(raw, localMatch, preferred)
-    : null;
+  let match = await matchCrossVersionAlias(raw, preferred);
+  if (!match && localMatch?.score >= 0.82) {
+    match = await localizeMatch(raw, localMatch, preferred);
+  }
   let remoteScored = [];
   let source = 'local';
 

@@ -114,7 +114,8 @@ router.get('/suggest', asyncHandler(async (req, res) => {
   res.on('close', () => {
     if (!res.writableEnded) controller.abort();
   });
-  const data = await suggestVerse(q, { translation, signal: controller.signal });
+  const whole = req.query.whole === '1' || req.query.whole === 'true';
+  const data = await suggestVerse(q, { translation, signal: controller.signal, whole });
   if (!controller.signal.aborted) res.json(data);
 }));
 

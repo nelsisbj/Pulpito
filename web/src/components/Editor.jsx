@@ -50,6 +50,8 @@ const OPENINGS = [
   'a graca de deus',
   'mas deus',
   'eu sou o bom pastor',
+  'e nao vos conformeis',
+  'nao vivam como vivem',
 ];
 
 const fold = (text) =>
@@ -64,6 +66,44 @@ function sentenceBoundary(text) {
   let match;
   while ((match = re.exec(text)) !== null) index = match.index;
   return index;
+}
+
+function quotedSegmentAtEnd(text) {
+  const candidates = [];
+  const straightQuotes = [...text.matchAll(/"/g)].map((match) => match.index);
+  if (straightQuotes.length % 2 === 1) {
+    candidates.push({
+      start: straightQuotes[straightQuotes.length - 1],
+      contentEnd: text.length,
+      end: text.length,
+    });
+  } else if (straightQuotes.length >= 2) {
+    const close = straightQuotes[straightQuotes.length - 1];
+    if (!text.slice(close + 1).trim()) {
+      candidates.push({
+        start: straightQuotes[straightQuotes.length - 2],
+        contentEnd: close,
+        end: close + 1,
+      });
+    }
+  }
+
+  const curlyOpen = text.lastIndexOf('“');
+  if (curlyOpen >= 0) {
+    const close = text.indexOf('”', curlyOpen + 1);
+    if (close < 0) {
+      candidates.push({ start: curlyOpen, contentEnd: text.length, end: text.length });
+    } else if (!text.slice(close + 1).trim()) {
+      candidates.push({ start: curlyOpen, contentEnd: close, end: close + 1 });
+    }
+  }
+
+  const quote = candidates.sort((a, b) => b.start - a.start)[0];
+  if (!quote) return null;
+  return {
+    raw: text.slice(quote.start, quote.end),
+    text: text.slice(quote.start + 1, quote.contentEnd),
+  };
 }
 
 function prepareSermon(sermon) {
@@ -507,22 +547,15 @@ export default function Editor({
       return;
     }
 
-    let raw = '';
-    let quoted = false;
-    const quoteAt = Math.max(tail.lastIndexOf('"'), tail.lastIndexOf('“'));
-    if (quoteAt >= 0) {
-      const inside = tail.slice(quoteAt + 1);
-      if (!/["”]/.test(inside)) {
-        raw = tail.slice(quoteAt);
-        quoted = true;
-      }
-    }
+    const quotedInput = quotedSegmentAtEnd(tail);
+    let raw = quotedInput?.raw || '';
+    const quoted = Boolean(quotedInput);
     if (!raw) {
       const boundary = Math.max(sentenceBoundary(tail), tail.lastIndexOf('\n'));
       raw = tail.slice(boundary + 1);
     }
     raw = raw.replace(/^\s+/, '');
-    const candidate = raw.replace(/^["“]/, '').trim();
+    const candidate = (quotedInput?.text ?? raw.replace(/^["“]/, '')).trim();
     if (candidate.length < 8) {
       if (manual) toast('Escreva pelo menos três palavras do versículo.');
       return;
@@ -538,7 +571,7 @@ export default function Editor({
     }
 
     if (!manual && !quoted) {
-      const normalized = fold(candidate);
+      const normalized = fold(candidate).replace(/\s+/g, ' ').trim();
       if (!OPENINGS.some((opening) => normalized.startsWith(opening))) return;
     }
 
@@ -546,7 +579,7 @@ export default function Editor({
     const controller = new AbortController();
     suggestAbort.current = controller;
     try {
-      const result = await api.suggest(candidate, translation, controller.signal);
+      const result = await api.suggest(candidate, translation, controller.signal, { whole: quoted });
       if (controller.signal.aborted) return;
       const currentTail = textBeforeCaret(el, 300);
       if (!currentTail || !currentTail.trimEnd().endsWith(candidate)) return;

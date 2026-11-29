@@ -197,8 +197,13 @@ export async function compare(ref, versionsList) {
   });
 }
 
-export async function suggest(candidate, translation, signal) {
-  return request(`/bible/suggest?q=${encodeURIComponent(candidate)}&translation=${encodeURIComponent(translation)}`, { signal });
+export async function suggest(candidate, translation, signal, { whole = false } = {}) {
+  const query = new URLSearchParams({
+    q: candidate,
+    translation: translation || 'ARA',
+  });
+  if (whole) query.set('whole', '1');
+  return request(`/bible/suggest?${query}`, { signal });
 }
 
 export async function versions() {
