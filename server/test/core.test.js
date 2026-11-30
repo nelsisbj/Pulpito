@@ -195,6 +195,19 @@ test('aceita capítulo sem versículo e separador com ponto', () => {
   assert.equal(parseReference('Gênesis 1.1').verseStart, 1);
 });
 
+test('ignora possíveis referências com capítulo fora dos limites do livro', () => {
+  assert.equal(parseReference('Os 50'), null);
+  assert.deepEqual(findReferences('Lemos os 50, versículos depois.'), []);
+  assert.equal(parseReference('Os 14').bookId, 28);
+});
+
+test('não confunde abreviação de livro com palavra seguida de capítulo', () => {
+  assert.deepEqual(findReferences('Os 2 guerreiros'), []);
+  assert.deepEqual(findReferences('Os 2, guerreiros'), []);
+  assert.equal(findReferences('Os 2').length, 1);
+  assert.equal(findReferences('Os 2:1 guerreiros').length, 1);
+});
+
 test('rejeita texto que não é referência', () => {
   assert.equal(parseReference('a graça que transforma'), null);
   assert.equal(parseReference(''), null);

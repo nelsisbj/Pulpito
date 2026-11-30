@@ -29,6 +29,7 @@ export const HOST = process.env.HOST || '0.0.0.0';
 export const DATA_DIR = process.env.PULPITO_DATA_DIR || path.join(ROOT, 'data');
 export const CACHE_DIR = path.join(DATA_DIR, 'cache');
 export const PDF_DIR = path.join(DATA_DIR, 'pdfs');
+export const CHROME_PATH = process.env.CHROME_PATH || '';
 export const AUTO_PDF_ENABLED = process.env.PULPITO_AUTO_PDF !== '0';
 export const PDF_DELAY_MS = Math.max(1000, Number(process.env.PULPITO_PDF_DELAY_MS) || 12000);
 export const PDF_INTERVAL_MS = Math.max(PDF_DELAY_MS, Number(process.env.PULPITO_PDF_INTERVAL_MS) || 180000);

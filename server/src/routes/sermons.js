@@ -142,7 +142,7 @@ router.get('/:id/pdf', async (req, res) => {
     res.download(pdfPath, `sermon-${req.params.id}.pdf`);
   } catch (err) {
     console.error('[sermon pdf error]', err);
-    res.status(500).json({ error: 'Não foi possível gerar o PDF. Confira se o Chromium está instalado no servidor.' });
+    res.status(500).json({ error: 'Não foi possível gerar o PDF. Instale Chromium, Chrome ou Edge, ou configure CHROME_PATH.' });
   }
 });
 

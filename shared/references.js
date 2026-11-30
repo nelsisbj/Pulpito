@@ -45,6 +45,7 @@ const ALIAS_CANDIDATES = (() => {
 
 const ALIAS_KEYS = [...ALIAS_CANDIDATES.keys()].sort((a, b) => b.length - a.length || a.localeCompare(b));
 const ALIAS_PATTERN = ALIAS_KEYS.map(escapeRe).join('|');
+const FULL_BOOK_NAMES = new Set(BOOKS.map((book) => foldText(book.name).replace(/\./g, '').trim()));
 
 const REF_RE = new RegExp(
   `(?<![\\p{L}\\p{N}])(${ALIAS_PATTERN})\\.?\\s*(\\d{1,3})(?!\\d)(?:\\s*[:.]\\s*(\\d{1,3})(?!\\d)(?:\\s*[-–—]\\s*(\\d{1,3})(?!\\d))?)?`,
@@ -55,7 +56,7 @@ function pickBook(aliasKey, chapter) {
   const candidates = ALIAS_CANDIDATES.get(aliasKey) || [];
   if (!candidates.length) return null;
   const valid = candidates.find((id) => chapter <= (CHAPTER_COUNTS[id] ?? 999) && chapter >= 1);
-  return valid ?? candidates[0];
+  return valid ?? null;
 }
 
 export function formatReference(ref) {
@@ -108,6 +109,11 @@ export function findReferences(text, { requireVerse = false } = {}) {
     const chapter = Number(m[2]);
     if (!chapter) continue;
     if (requireVerse && !m[3]) continue;
+    const aliasKey = m[1].replace(/\./g, '').trim();
+    const followingText = folded.slice(m.index + m[0].length);
+    if (!m[3] && !FULL_BOOK_NAMES.has(aliasKey) && /^\s*(?:[,;.!?]\s*)?[\p{L}]/u.test(followingText)) {
+      continue;
+    }
     const bookId = pickBook(m[1], chapter);
     if (!bookId) continue;
     const verseStart = m[3] ? Number(m[3]) : null;

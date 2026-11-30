@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
-import { AUTO_PDF_ENABLED, PDF_DELAY_MS, PDF_INTERVAL_MS, PDF_DIR } from '../config.js';
+import { AUTO_PDF_ENABLED, CHROME_PATH, PDF_DELAY_MS, PDF_INTERVAL_MS, PDF_DIR } from '../config.js';
 import { pool } from '../db.js';
 import { findReferences } from '../../../shared/references.js';
 import { escapeHtml, sanitizeHtml, stripHtml } from '../lib/html.js';
@@ -13,9 +13,29 @@ const lastPdfGenerated = new Map();
 
 async function getBrowser() {
   if (!browserInstance) {
-    browserInstance = await chromium.launch({
-      args: ['--no-sandbox', '--disable-setuid-sandbox'],
-    });
+    const options = { args: ['--no-sandbox', '--disable-setuid-sandbox'] };
+    if (CHROME_PATH) {
+      browserInstance = await chromium.launch({ ...options, executablePath: CHROME_PATH });
+    } else {
+      let launchError;
+      for (const channel of [undefined, 'chrome', 'msedge']) {
+        try {
+          browserInstance = await chromium.launch({
+            ...options,
+            ...(channel ? { channel } : {}),
+          });
+          break;
+        } catch (err) {
+          launchError = err;
+        }
+      }
+      if (!browserInstance) {
+        throw new Error(
+          'Não foi possível iniciar o Chromium, Chrome ou Edge. Instale o navegador ou configure CHROME_PATH.',
+          { cause: launchError },
+        );
+      }
+    }
   }
   return browserInstance;
 }

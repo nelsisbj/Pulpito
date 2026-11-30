@@ -11,6 +11,7 @@ import ExportModal from './ExportModal.jsx';
 import ShareModal from './ShareModal.jsx';
 import { useToast } from './Toast.jsx';
 import { api } from '../lib/api.js';
+import { findReferences } from '@shared/references.js';
 import {
   getAddBookSuggestions,
   getAddChapterSuggestions,
@@ -27,8 +28,10 @@ import {
   insertHtmlAtCaret,
   insertTextAtCaret,
   isInside,
+  normalizeRefSpans,
   replaceBeforeCaret,
   selectionInside,
+  setCaretOffset,
   textBeforeCaret,
 } from '../lib/editor.js';
 import { createAmbient } from '../lib/ambient.js';
@@ -186,6 +189,8 @@ export default function Editor({
   const [activeId, setActiveId] = useState('introduction');
   const [suggestion, setSuggestion] = useState(null);
   const [addCommandSuggestion, setAddCommandSuggestion] = useState(null);
+  const [referenceVerseSuggestion, setReferenceVerseSuggestion] = useState(null);
+  const [referenceVerseBusy, setReferenceVerseBusy] = useState(false);
   const [tooltip, setTooltip] = useState(null);
   const [bible, setBible] = useState({ open: false, ref: null, mode: 'read' });
   const [study, setStudy] = useState({ open: false, ref: '' });
@@ -210,14 +215,18 @@ export default function Editor({
   const lastRangeRef = useRef(null);
   const suggestTimer = useRef(null);
   const addCommandSuggestionTimer = useRef(null);
+  const referenceInsertTimer = useRef(null);
   const addCommandSuggestionRequest = useRef(0);
+  const referenceInsertRequest = useRef(0);
   const addChapterVerses = useRef(new Map());
   const suggestAbort = useRef(null);
   const addCommandPending = useRef(false);
+  const referenceVersePending = useRef(new Set());
   const hideTooltipTimer = useRef(null);
   const ambientRef = useRef(null);
 
   const translation = draft.settings?.translation || profile?.settings?.translation || 'ARA';
+  const spellCheck = profile?.settings?.spellCheck !== false;
   const wpm = profile?.wpm || 150;
 
   useEffect(() => {
@@ -258,8 +267,10 @@ export default function Editor({
       clearTimeout(saveTimer.current);
       clearTimeout(suggestTimer.current);
       clearTimeout(addCommandSuggestionTimer.current);
+      clearTimeout(referenceInsertTimer.current);
       clearTimeout(hideTooltipTimer.current);
       addCommandSuggestionRequest.current += 1;
+      referenceInsertRequest.current += 1;
       suggestAbort.current?.abort();
       ambientRef.current?.dispose();
       if (dirtyRef.current) api.updateSermon(draftRef.current.id, draftRef.current).catch(() => {});
@@ -295,8 +306,12 @@ export default function Editor({
 
   useEffect(() => {
     const onScroll = () => {
+      clearTimeout(referenceInsertTimer.current);
       setSuggestion(null);
       setAddCommandSuggestion(null);
+      setReferenceVerseSuggestion(null);
+      setReferenceVerseBusy(false);
+      referenceInsertRequest.current += 1;
     };
     window.addEventListener('scroll', onScroll, true);
     return () => window.removeEventListener('scroll', onScroll, true);
@@ -731,7 +746,96 @@ export default function Editor({
     el.dispatchEvent(new Event('input', { bubbles: true }));
   };
 
-  const scheduleSuggest = (el) => {
+  const maybeSuggestReferenceVerse = (el, sectionId) => {
+    const requestId = ++referenceInsertRequest.current;
+    if (!selectionInside(el)) return;
+
+    const before = textBeforeCaret(el, 1000);
+    const references = findReferences(before, { requireVerse: true });
+    const reference = references[references.length - 1];
+    if (!reference) return;
+
+    const suffix = before.slice(reference.end);
+    if (!/^[\s.,;!?]*$/.test(suffix)) return;
+
+    const rect = caretRect();
+    if (!rect || requestId !== referenceInsertRequest.current) return;
+    setReferenceVerseSuggestion({
+      ref: reference.ref.canonical,
+      sectionId,
+      before,
+      start: reference.start,
+      suffix,
+      caretOffset: caretOffset(el),
+      rect: { top: rect.top, left: rect.left, bottom: rect.bottom },
+    });
+  };
+
+  const insertSuggestedReferenceVerse = async (current) => {
+    const el = richRefs.current.get(current.sectionId)?.getEl?.();
+    const requestId = referenceInsertRequest.current;
+    if (referenceVersePending.current.has(requestId)) return;
+    if (
+      !el ||
+      !selectionInside(el) ||
+      caretOffset(el) !== current.caretOffset ||
+      textBeforeCaret(el, 1000) !== current.before
+    ) {
+      setReferenceVerseSuggestion(null);
+      toast('O cursor ou o texto mudou. A referência foi mantida.');
+      return;
+    }
+    referenceVersePending.current.add(requestId);
+    setReferenceVerseBusy(true);
+    try {
+      const verse = await api.verse(current.ref, translation);
+      if (
+        requestId !== referenceInsertRequest.current ||
+        !selectionInside(el) ||
+        caretOffset(el) !== current.caretOffset ||
+        textBeforeCaret(el, 1000) !== current.before
+      ) {
+        setReferenceVerseSuggestion(null);
+        return;
+      }
+
+      const replacement = `“${verse.text}” (${verse.ref || current.ref})${current.suffix}`;
+      const replaceLength = current.before.length - current.start;
+      let replaced = replaceBeforeCaret(replaceLength, replacement);
+      if (!replaced) {
+        normalizeRefSpans(el);
+        el.normalize();
+        setCaretOffset(el, current.caretOffset);
+        replaced = replaceBeforeCaret(replaceLength, replacement);
+      }
+      if (!replaced) {
+        setReferenceVerseSuggestion(null);
+        toastError('Não foi possível inserir o versículo; a referência foi mantida.');
+        return;
+      }
+
+      setReferenceVerseSuggestion(null);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      toast(`Versículo inserido · ${verse.ref || current.ref}`);
+    } catch (err) {
+      if (requestId === referenceInsertRequest.current) {
+        toastError(err?.message || 'Não foi possível buscar esse versículo.');
+      }
+    } finally {
+      referenceVersePending.current.delete(requestId);
+      if (requestId === referenceInsertRequest.current) setReferenceVerseBusy(false);
+    }
+  };
+
+  const scheduleSuggest = (el, sectionId) => {
+    clearTimeout(referenceInsertTimer.current);
+    referenceInsertRequest.current += 1;
+    setReferenceVerseSuggestion(null);
+    setReferenceVerseBusy(false);
+    referenceInsertTimer.current = setTimeout(
+      () => maybeSuggestReferenceVerse(el, sectionId),
+      700,
+    );
     clearTimeout(addCommandSuggestionTimer.current);
     addCommandSuggestionTimer.current = setTimeout(() => maybeSuggestAddCommand(el), 140);
     clearTimeout(suggestTimer.current);
@@ -834,6 +938,12 @@ export default function Editor({
   };
 
   const handleEditorKeyDown = (event, el) => {
+    if (event.key === 'Tab' && referenceVerseSuggestion) {
+      event.preventDefault();
+      void insertSuggestedReferenceVerse(referenceVerseSuggestion);
+      return;
+    }
+
     if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const selection = window.getSelection();
       if (selection?.isCollapsed && selectionInside(el)) {
@@ -890,8 +1000,12 @@ export default function Editor({
       return;
     }
     if (event.key === 'Escape') {
+      clearTimeout(referenceInsertTimer.current);
       setSuggestion(null);
       setAddCommandSuggestion(null);
+      setReferenceVerseSuggestion(null);
+      setReferenceVerseBusy(false);
+      referenceInsertRequest.current += 1;
       return;
     }
     if (addCommandSuggestion) setAddCommandSuggestion(null);
@@ -958,8 +1072,12 @@ export default function Editor({
     <div
       className="editor-shell"
       onMouseDown={() => {
+        clearTimeout(referenceInsertTimer.current);
         setSuggestion(null);
         setAddCommandSuggestion(null);
+        setReferenceVerseSuggestion(null);
+        setReferenceVerseBusy(false);
+        referenceInsertRequest.current += 1;
       }}
     >
       <div className="editor-top">
@@ -1062,7 +1180,8 @@ export default function Editor({
                   setActiveId(id);
                   activeElRef.current = el;
                 }}
-                onActivity={(el) => scheduleSuggest(el)}
+                onActivity={(el, id) => scheduleSuggest(el, id)}
+                spellCheck={spellCheck}
                 onKeyDown={handleEditorKeyDown}
                 onRefHover={showTooltip}
                 onRefLeave={hideTooltipSoon}
@@ -1130,7 +1249,8 @@ export default function Editor({
                       setActiveId(id);
                       activeElRef.current = el;
                     }}
-                    onActivity={(el) => scheduleSuggest(el)}
+                    onActivity={(el, id) => scheduleSuggest(el, id)}
+                    spellCheck={spellCheck}
                     onKeyDown={handleEditorKeyDown}
                     onRefHover={showTooltip}
                     onRefLeave={hideTooltipSoon}
@@ -1165,7 +1285,8 @@ export default function Editor({
                   setActiveId(id);
                   activeElRef.current = el;
                 }}
-                onActivity={(el) => scheduleSuggest(el)}
+                onActivity={(el, id) => scheduleSuggest(el, id)}
+                spellCheck={spellCheck}
                 onKeyDown={handleEditorKeyDown}
                 onRefHover={showTooltip}
                 onRefLeave={hideTooltipSoon}
@@ -1352,6 +1473,14 @@ export default function Editor({
           onClose={() => setSuggestion(null)}
         />
       ) : null}
+      {referenceVerseSuggestion ? (
+        <ReferenceVersePopover
+          suggestion={referenceVerseSuggestion}
+          busy={referenceVerseBusy}
+          onInsert={() => void insertSuggestedReferenceVerse(referenceVerseSuggestion)}
+          onIgnore={() => setReferenceVerseSuggestion(null)}
+        />
+      ) : null}
       {addCommandSuggestion ? (
         <AddCommandPopover
           suggestion={addCommandSuggestion}
@@ -1447,6 +1576,46 @@ function SuggestionPopover({ suggestion, onAccept, onReference, onClose }) {
         </button>
         <span className="small muted" style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }}>
           <span className="kbd">Tab</span> aceitar
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ReferenceVersePopover({ suggestion, busy, onInsert, onIgnore }) {
+  const { rect, ref } = suggestion;
+  const width = 340;
+  const left = Math.max(12, Math.min(rect.left || 40, window.innerWidth - width - 12));
+  const top = Math.max(12, Math.min((rect.bottom || 100) + 10, window.innerHeight - 190));
+
+  return (
+    <div
+      className="suggest"
+      style={{ left, top, width }}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <div className="suggest-head">
+        <Icon name="sparkles" size={13} /> Referência detectada
+      </div>
+      <div className="suggest-body">
+        <div className="suggest-ref">
+          <strong>{ref}</strong>
+        </div>
+        <p className="suggest-text">Deseja inserir o texto deste versículo aqui?</p>
+      </div>
+      <div className="suggest-foot">
+        <button className="btn btn-primary btn-sm" onClick={onInsert} disabled={busy} type="button">
+          {busy ? <span className="spinner" /> : <Icon name="check" size={13} />}
+          Inserir versículo
+        </button>
+        <button className="btn btn-sm" onClick={onIgnore} disabled={busy} type="button">
+          Ignorar
+        </button>
+        <span className="small muted" style={{ marginLeft: 'auto' }}>
+          <span className="kbd">Tab</span> inserir
         </span>
       </div>
     </div>

@@ -53,6 +53,10 @@ Bolls; caches e arquivos PDF ficam no diretório de dados do servidor.
   **Adicionar várias referências**. Cada bloco entra com sua própria referência.
 - Referências são detectadas no texto e transformadas em chips clicáveis
   (sem alterar o texto salvo).
+- Ao escrever uma referência, escolha **Inserir versículo** ou **Ignorar** para
+  aquela ocorrência. A revisão ortográfica usa o navegador:
+  palavras suspeitas são sublinhadas e o menu do botão direito mostra sugestões,
+  sem enviar o texto a um serviço externo.
 
 ### Estudo
 - **Referências cruzadas** para 29.364 versículos (base OpenBible.info, CC-BY),
@@ -85,8 +89,9 @@ Bolls; caches e arquivos PDF ficam no diretório de dados do servidor.
 - O PDF inclui título, tema, tempo estimado, tags, introdução, pontos,
   conclusão e a lista de referências citadas.
 - O download manual também atualiza a cópia de segurança.
-- Requer Chrome ou Edge instalado para a geração direta; sem eles, a opção
-  **Imprimir** usa o diálogo do navegador (“Salvar como PDF”).
+- Requer Chromium, Chrome ou Edge para a geração direta. O app tenta os
+  navegadores instalados; se necessário, configure `CHROME_PATH`. Sem eles, a
+  opção **Imprimir** usa o diálogo do navegador (“Salvar como PDF”).
 
 ![Exportar e cópia de segurança](screenshots/22-exportar.png)
 
@@ -331,7 +336,7 @@ SPOTIFY_CLIENT_SECRET=
 # PULPITO_AUTO_PDF=0          # desliga a geração automática
 # PULPITO_PDF_INTERVAL_MS=180000
 # PULPITO_PDF_DELAY_MS=12000
-# CHROME_PATH=C:\caminho\chrome.exe
+# CHROME_PATH=C:\caminho\chrome.exe  # use o executável do Chrome ou Edge
 ```
 
 O editor exige login. `HOST=0.0.0.0` permite conexões pela rede; para liberar o

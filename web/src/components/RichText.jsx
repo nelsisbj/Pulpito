@@ -13,6 +13,7 @@ const RichText = forwardRef(function RichText(
     onRefLeave,
     onRefClick,
     onKeyDown,
+    spellCheck = true,
   },
   ref,
 ) {
@@ -88,7 +89,8 @@ const RichText = forwardRef(function RichText(
       className={`editor-input ${empty ? 'is-empty' : ''}`}
       contentEditable
       suppressContentEditableWarning
-      spellCheck
+      spellCheck={spellCheck}
+      lang="pt-BR"
       data-placeholder={placeholder}
       role="textbox"
       aria-multiline="true"

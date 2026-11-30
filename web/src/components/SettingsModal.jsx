@@ -21,6 +21,7 @@ export default function SettingsModal({
   const [serif, setSerif] = useState(true);
   const [fontSize, setFontSize] = useState(19);
   const [translation, setTranslation] = useState('ARA');
+  const [spellCheck, setSpellCheck] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -32,6 +33,7 @@ export default function SettingsModal({
     setSerif((profile?.settings?.fontFamily || 'serif') === 'serif');
     setFontSize(profile?.settings?.fontSize || 19);
     setTranslation(profile?.settings?.translation || 'ARA');
+    setSpellCheck(profile?.settings?.spellCheck !== false);
     setError(null);
   }, [open, profile]);
 
@@ -49,6 +51,7 @@ export default function SettingsModal({
           fontFamily: serif ? 'serif' : 'sans',
           fontSize,
           translation,
+          spellCheck,
         },
       });
       onClose();
@@ -197,6 +200,19 @@ export default function SettingsModal({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="settings-row">
+          <div>
+            <strong>Revisão ortográfica</strong>
+            <span>Sublinhe palavras com possíveis erros; clique com o botão direito para ver sugestões do navegador.</span>
+          </div>
+          <input
+            type="checkbox"
+            checked={spellCheck}
+            onChange={(event) => setSpellCheck(event.target.checked)}
+            aria-label="Ativar revisão ortográfica"
+          />
         </div>
 
         {stats?.topTags?.length ? (
