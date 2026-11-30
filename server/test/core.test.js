@@ -6,6 +6,13 @@ import {
   formatReference,
   parseReference,
 } from '../../shared/references.js';
+import {
+  getAddBookSuggestions,
+  getAddChapterSuggestions,
+  getAddCompletionContext,
+  getAddVerseSuggestions,
+  parseAddCommand,
+} from '../../shared/add-command.js';
 import { detectTags } from '../src/services/tags.js';
 import { calculateWpm, sermonMetrics } from '../src/services/timing.js';
 import { cleanVerseText, countWords, sanitizeHtml, stripHtml } from '../src/lib/html.js';
@@ -84,6 +91,95 @@ test('resolve livros numerados e abreviações', () => {
     [parseReference('Rm 8:28-30').verseStart, parseReference('Rm 8:28-30').verseEnd],
     [28, 30],
   );
+});
+
+test('interpreta o comando /add com versículo, intervalo e lista', () => {
+  assert.deepEqual(parseAddCommand('/add GN 3:16'), {
+    bookId: 1,
+    chapter: 3,
+    references: ['Gênesis 3:16'],
+  });
+  assert.deepEqual(parseAddCommand('/add 43 3:16'), {
+    bookId: 43,
+    chapter: 3,
+    references: ['João 3:16'],
+  });
+  assert.deepEqual(parseAddCommand('/add tg 1:1-3,5,7-8'), {
+    bookId: 59,
+    chapter: 1,
+    references: ['Tiago 1:1-3', 'Tiago 1:5', 'Tiago 1:7-8'],
+  });
+  assert.deepEqual(parseAddCommand('/add 43 3:16-18,20,22-23'), {
+    bookId: 43,
+    chapter: 3,
+    references: ['João 3:16-18', 'João 3:20', 'João 3:22-23'],
+  });
+  assert.equal(parseAddCommand('texto comum'), null);
+});
+
+test('sugere livros, capítulos e versículos por prefixo no comando /add', () => {
+  assert.deepEqual(
+    getAddBookSuggestions('G').map(({ label, value }) => [label, value]),
+    [
+      ['Gálatas', 'Gl'],
+      ['Gênesis', 'Gn'],
+    ],
+  );
+  assert.deepEqual(
+    getAddChapterSuggestions(1, '10').map((item) => item.value),
+    ['10'],
+  );
+  assert.deepEqual(
+    getAddVerseSuggestions(Array.from({ length: 32 }, (_, index) => index + 1), '3')
+      .map((item) => item.value),
+    ['3', '30', '31', '32'],
+  );
+  assert.deepEqual(
+    getAddVerseSuggestions([5, 6, 15, 16, 17, 18], '1', 16).map((item) => item.value),
+    ['16', '17', '18'],
+  );
+  assert.equal(getAddCompletionContext('/add G').kind, 'book');
+  assert.equal(getAddCompletionContext('/add G ').replaceLength, 2);
+  assert.equal(getAddCompletionContext('/add gn 10 ').replaceLength, 3);
+  assert.deepEqual(
+    getAddCompletionContext('/add gn 10'),
+    {
+      command: '/add gn 10',
+      kind: 'verse',
+      bookId: 1,
+      bookName: 'Gênesis',
+      chapter: 10,
+      prefix: '',
+      replaceLength: 2,
+      minimum: 1,
+      chapterInReplacement: true,
+      forceList: true,
+    },
+  );
+  assert.deepEqual(
+    getAddCompletionContext('/add tg 1:5-1'),
+    {
+      command: '/add tg 1:5-1',
+      kind: 'verse',
+      bookId: 59,
+      bookName: 'Tiago',
+      chapter: 1,
+      prefix: '1',
+      replaceLength: 1,
+      minimum: 5,
+      chapterInReplacement: false,
+      forceList: false,
+      complete: true,
+    },
+  );
+});
+
+test('rejeita referências inválidas no comando /add', () => {
+  assert.throws(() => parseAddCommand('/add zz 3:16'), /Livro inválido/);
+  assert.throws(() => parseAddCommand('/add 43 22:16'), /Capítulo inválido/);
+  assert.throws(() => parseAddCommand('/add 43 3:0'), /intervalo de versículos é inválido/);
+  assert.throws(() => parseAddCommand('/add 43 3:18-16'), /intervalo de versículos é inválido/);
+  assert.throws(() => parseAddCommand('/add 43 3:16,x'), /Versículos inválidos/);
 });
 
 test('desambigua "Jó" e "João" pela quantidade de capítulos', () => {

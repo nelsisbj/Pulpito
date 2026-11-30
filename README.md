@@ -41,6 +41,12 @@ Bolls; caches e arquivos PDF ficam no diretório de dados do servidor.
   reconhece o versículo, mostra a prévia **na versão escolhida** e completa o
   texto + `(João 3:16)` com `Tab`. Também funciona com `Ctrl+Espaço` ou pelo
   botão **Completar** da barra de ferramentas.
+- **Inserção rápida**: digite `/add gn 3:16` no editor e pressione `Enter` para
+  inserir o versículo na tradução escolhida. Aceita intervalos e listas, como
+  `/add tg 1:1-3,5`. Sugestões por prefixo ajudam a escolher livro, capítulo e
+  versículos disponíveis no capítulo: `/add g` sugere Gálatas e Gênesis, e
+  `/add gn 10` lista os versículos disponíveis em Gênesis 10. Códigos aceitam
+  maiúsculas ou minúsculas.
 - **Vários versículos de uma vez**: no painel Bíblia, use checkboxes ou
   `Shift`/`Ctrl` para selecionar uma faixa e versículos alternados, ou digite
   várias referências separadas por `;` (ex.: `João 3:16; Rm 5:8; Ef 2:8-9`) em

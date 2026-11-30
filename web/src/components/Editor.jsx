@@ -11,8 +11,16 @@ import ExportModal from './ExportModal.jsx';
 import ShareModal from './ShareModal.jsx';
 import { useToast } from './Toast.jsx';
 import { api } from '../lib/api.js';
+import {
+  getAddBookSuggestions,
+  getAddChapterSuggestions,
+  getAddCompletionContext,
+  getAddVerseSuggestions,
+  parseAddCommand,
+} from '@shared/add-command.js';
 import { countWords, formatDuration, formatMinutes, truncate } from '../lib/utils.js';
 import {
+  caretOffset,
   caretRect,
   decorateReferences,
   focusEnd,
@@ -177,6 +185,7 @@ export default function Editor({
   const [saveState, setSaveState] = useState('saved');
   const [activeId, setActiveId] = useState('introduction');
   const [suggestion, setSuggestion] = useState(null);
+  const [addCommandSuggestion, setAddCommandSuggestion] = useState(null);
   const [tooltip, setTooltip] = useState(null);
   const [bible, setBible] = useState({ open: false, ref: null, mode: 'read' });
   const [study, setStudy] = useState({ open: false, ref: '' });
@@ -200,7 +209,11 @@ export default function Editor({
   const activeElRef = useRef(null);
   const lastRangeRef = useRef(null);
   const suggestTimer = useRef(null);
+  const addCommandSuggestionTimer = useRef(null);
+  const addCommandSuggestionRequest = useRef(0);
+  const addChapterVerses = useRef(new Map());
   const suggestAbort = useRef(null);
+  const addCommandPending = useRef(false);
   const hideTooltipTimer = useRef(null);
   const ambientRef = useRef(null);
 
@@ -244,7 +257,9 @@ export default function Editor({
     () => () => {
       clearTimeout(saveTimer.current);
       clearTimeout(suggestTimer.current);
+      clearTimeout(addCommandSuggestionTimer.current);
       clearTimeout(hideTooltipTimer.current);
+      addCommandSuggestionRequest.current += 1;
       suggestAbort.current?.abort();
       ambientRef.current?.dispose();
       if (dirtyRef.current) api.updateSermon(draftRef.current.id, draftRef.current).catch(() => {});
@@ -279,7 +294,10 @@ export default function Editor({
   }, []);
 
   useEffect(() => {
-    const onScroll = () => setSuggestion(null);
+    const onScroll = () => {
+      setSuggestion(null);
+      setAddCommandSuggestion(null);
+    };
     window.addEventListener('scroll', onScroll, true);
     return () => window.removeEventListener('scroll', onScroll, true);
   }, []);
@@ -608,7 +626,114 @@ export default function Editor({
     }
   };
 
+  const maybeSuggestAddCommand = async (el) => {
+    const requestId = ++addCommandSuggestionRequest.current;
+    const before = textBeforeCaret(el, 1000);
+    const context = getAddCompletionContext(before);
+    if (!context) {
+      setAddCommandSuggestion(null);
+      return;
+    }
+
+    let items = [];
+    if (context.kind === 'book') {
+      items = getAddBookSuggestions(context.prefix).map((item) => ({
+        ...item,
+        insert: `${item.value}${context.appendSpace ? ' ' : ''}`,
+      }));
+    } else if (context.kind === 'chapter') {
+      items = getAddChapterSuggestions(context.bookId, context.prefix).map((item) => ({
+        ...item,
+        insert: `${item.value}:`,
+      }));
+    } else {
+      const cacheKey = `${translation}:${context.bookId}:${context.chapter}`;
+      let verseNumbersPromise = addChapterVerses.current.get(cacheKey);
+      if (!verseNumbersPromise) {
+        verseNumbersPromise = api.chapter(translation, context.bookId, context.chapter).then((data) => {
+          const numbers = [...new Set((data.verses || []).map((verse) => Number(verse.verse)))]
+            .filter((verse) => Number.isInteger(verse) && verse > 0)
+            .sort((a, b) => a - b);
+          if (!numbers.length) throw new Error('Não há versículos disponíveis para sugerir neste capítulo.');
+          return numbers;
+        });
+        addChapterVerses.current.set(cacheKey, verseNumbersPromise);
+        verseNumbersPromise.catch(() => {
+          if (addChapterVerses.current.get(cacheKey) === verseNumbersPromise) {
+            addChapterVerses.current.delete(cacheKey);
+          }
+        });
+      }
+
+      try {
+        const verseNumbers = await verseNumbersPromise;
+        const available = getAddVerseSuggestions(verseNumbers, context.prefix, context.minimum);
+        if (
+          context.complete &&
+          !context.forceList &&
+          available.some((item) => item.value === context.prefix)
+        ) {
+          if (requestId === addCommandSuggestionRequest.current) setAddCommandSuggestion(null);
+          return;
+        }
+        items = available.map((item) => ({
+          ...item,
+          detail: `${context.bookName} ${context.chapter}`,
+          insert: context.chapterInReplacement ? `${context.chapter}:${item.value}` : item.value,
+        }));
+      } catch (err) {
+        if (requestId === addCommandSuggestionRequest.current && textBeforeCaret(el, 1000) === before) {
+          setAddCommandSuggestion(null);
+          toastError(err?.message || 'Não foi possível carregar os versículos para sugerir.');
+        }
+        return;
+      }
+    }
+
+    if (requestId !== addCommandSuggestionRequest.current || textBeforeCaret(el, 1000) !== before) return;
+    if (!items.length) {
+      setAddCommandSuggestion(null);
+      return;
+    }
+
+    const rect = caretRect();
+    if (!rect) {
+      setAddCommandSuggestion(null);
+      return;
+    }
+    setSuggestion(null);
+    setAddCommandSuggestion({
+      command: context.command,
+      kind: context.kind,
+      items,
+      rect: { top: rect.top, left: rect.left, bottom: rect.bottom },
+      replaceLength: context.replaceLength,
+      caretOffset: caretOffset(el),
+    });
+  };
+
+  const applyAddCommandSuggestion = (el, current, item) => {
+    const selection = window.getSelection();
+    const currentCommand = /\/add\b[^\r\n]*$/i.exec(textBeforeCaret(el, 1000))?.[0];
+    if (
+      !selectionInside(el) ||
+      !selection?.isCollapsed ||
+      caretOffset(el) !== current.caretOffset ||
+      currentCommand !== current.command ||
+      !replaceBeforeCaret(current.replaceLength, item.insert)
+    ) {
+      setAddCommandSuggestion(null);
+      toast('O cursor mudou. Posicione-o no comando /add para completar.');
+      return;
+    }
+
+    setAddCommandSuggestion(null);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
   const scheduleSuggest = (el) => {
+    clearTimeout(addCommandSuggestionTimer.current);
+    addCommandSuggestionTimer.current = setTimeout(() => maybeSuggestAddCommand(el), 140);
     clearTimeout(suggestTimer.current);
     suggestTimer.current = setTimeout(() => maybeSuggest(el, false), 1000);
   };
@@ -651,7 +776,93 @@ export default function Editor({
     toast(withText ? `Citação completada · ${match.ref}` : `Referência inserida · ${match.ref}`);
   };
 
+  const executeAddCommand = async (el, command) => {
+    if (addCommandPending.current) return;
+
+    let parsed;
+    try {
+      parsed = parseAddCommand(command);
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
+    if (!parsed) return;
+
+    addCommandPending.current = true;
+    const initialCaretOffset = caretOffset(el);
+    clearTimeout(suggestTimer.current);
+    clearTimeout(addCommandSuggestionTimer.current);
+    addCommandSuggestionRequest.current += 1;
+    suggestAbort.current?.abort();
+    setSuggestion(null);
+    setAddCommandSuggestion(null);
+
+    try {
+      const loaded = await Promise.all(parsed.references.map((ref) => api.verse(ref, translation)));
+      const selection = window.getSelection();
+      const currentTextBeforeCaret = textBeforeCaret(el, command.length);
+      if (
+        !selectionInside(el) ||
+        !selection?.isCollapsed ||
+        caretOffset(el) !== initialCaretOffset ||
+        !currentTextBeforeCaret.endsWith(command)
+      ) {
+        toast('O cursor mudou durante a busca. O comando foi mantido; pressione Enter novamente.');
+        return;
+      }
+
+      const replacement = loaded
+        .map((verse, index) => `“${verse.text}” (${verse.ref || parsed.references[index]})`)
+        .join(' ');
+      if (!replaceBeforeCaret(command.length, replacement)) {
+        toastError('Não foi possível substituir o comando. Ele foi mantido no texto.');
+        return;
+      }
+
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      setTimeout(() => {
+        if (decorateReferences(el)) el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, 40);
+
+      const count = loaded.reduce((total, verse) => total + (verse.verses?.length || 1), 0);
+      toast(`${count} ${count === 1 ? 'versículo inserido' : 'versículos inseridos'}`);
+    } catch (err) {
+      toastError(err?.message || 'Não foi possível buscar os versículos.');
+    } finally {
+      addCommandPending.current = false;
+    }
+  };
+
   const handleEditorKeyDown = (event, el) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const selection = window.getSelection();
+      if (selection?.isCollapsed && selectionInside(el)) {
+        const before = textBeforeCaret(el, 1000);
+        const command = /\/add\b[^\r\n]*$/i.exec(before);
+        if (command) {
+          let validCommand = false;
+          try {
+            validCommand = Boolean(parseAddCommand(command[0]));
+          } catch {
+            validCommand = false;
+          }
+          if (
+            !validCommand &&
+            addCommandSuggestion?.command === command[0] &&
+            addCommandSuggestion.items.length
+          ) {
+            event.preventDefault();
+            applyAddCommandSuggestion(el, addCommandSuggestion, addCommandSuggestion.items[0]);
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          void executeAddCommand(el, command[0]);
+          return;
+        }
+      }
+    }
+
     const mod = event.ctrlKey || event.metaKey;
     if (mod && (event.code === 'Space' || event.key === ' ')) {
       event.preventDefault();
@@ -668,6 +879,11 @@ export default function Editor({
       setBible({ open: true, ref: null, mode: 'read' });
       return;
     }
+    if (event.key === 'Tab' && addCommandSuggestion?.items.length) {
+      event.preventDefault();
+      applyAddCommandSuggestion(el, addCommandSuggestion, addCommandSuggestion.items[0]);
+      return;
+    }
     if (event.key === 'Tab' && suggestion) {
       event.preventDefault();
       acceptSuggestion(true);
@@ -675,8 +891,10 @@ export default function Editor({
     }
     if (event.key === 'Escape') {
       setSuggestion(null);
+      setAddCommandSuggestion(null);
       return;
     }
+    if (addCommandSuggestion) setAddCommandSuggestion(null);
     if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.length === 1) {
       setSuggestion(null);
     }
@@ -737,7 +955,13 @@ export default function Editor({
   const devs = draft.sections?.developments || [];
 
   return (
-    <div className="editor-shell" onMouseDown={() => setSuggestion(null)}>
+    <div
+      className="editor-shell"
+      onMouseDown={() => {
+        setSuggestion(null);
+        setAddCommandSuggestion(null);
+      }}
+    >
       <div className="editor-top">
         <div className="editor-top-row">
           <button className="back-btn" onClick={handleBack}>
@@ -1128,6 +1352,15 @@ export default function Editor({
           onClose={() => setSuggestion(null)}
         />
       ) : null}
+      {addCommandSuggestion ? (
+        <AddCommandPopover
+          suggestion={addCommandSuggestion}
+          onSelect={(item) => {
+            const el = activeElRef.current;
+            if (el) applyAddCommandSuggestion(el, addCommandSuggestion, item);
+          }}
+        />
+      ) : null}
 
       <BiblePanel
         open={bible.open}
@@ -1214,6 +1447,47 @@ function SuggestionPopover({ suggestion, onAccept, onReference, onClose }) {
         </button>
         <span className="small muted" style={{ marginLeft: 'auto', display: 'flex', gap: 4, alignItems: 'center' }}>
           <span className="kbd">Tab</span> aceitar
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function AddCommandPopover({ suggestion, onSelect }) {
+  const { rect, kind, items } = suggestion;
+  const width = 340;
+  const left = Math.max(12, Math.min(rect.left || 40, window.innerWidth - width - 12));
+  const top = Math.max(12, Math.min((rect.bottom || 100) + 10, window.innerHeight - 280));
+  const title = kind === 'book' ? 'Livros' : kind === 'chapter' ? 'Capítulos' : 'Versículos';
+
+  return (
+    <div
+      className="suggest add-command-suggest"
+      style={{ left, top }}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <div className="suggest-head">
+        <Icon name="sparkles" size={13} /> {title} para /add
+      </div>
+      <div className="add-command-suggest-list">
+        {items.map((item) => (
+          <button
+            className="add-command-suggest-item"
+            key={`${item.value}-${item.label}`}
+            onClick={() => onSelect(item)}
+            type="button"
+          >
+            <span>{item.label}</span>
+            {item.detail ? <small>{item.detail}</small> : null}
+          </button>
+        ))}
+      </div>
+      <div className="suggest-foot">
+        <span className="small muted">
+          <span className="kbd">Tab</span> ou <span className="kbd">Enter</span> completar
         </span>
       </div>
     </div>

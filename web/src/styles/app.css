@@ -1610,6 +1610,43 @@ html[data-theme="dark"] .verse-ref {
   font-size: 12.5px;
 }
 
+.add-command-suggest {
+  width: 340px;
+}
+
+.add-command-suggest-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 230px;
+  overflow: auto;
+  padding: 5px;
+}
+
+.add-command-suggest-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.add-command-suggest-item:hover {
+  background: var(--surface-2);
+}
+
+.add-command-suggest-item small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .kbd {
   display: inline-flex;
   align-items: center;
