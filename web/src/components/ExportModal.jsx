@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Modal from './Modal.jsx';
 import Icon from './Icon.jsx';
 import { api } from '../lib/api.js';
+import { buildHolyricsText } from '../lib/holyrics.js';
 import { useToast } from './Toast.jsx';
 
 function slugify(text) {
@@ -63,6 +64,7 @@ export default function ExportModal({ open, sermon, onClose }) {
 
   const pdf = saved?.pdf || sermon.pdf || null;
   const baseName = slugify(sermon.title);
+  const holyricsText = buildHolyricsText(sermon);
 
   const downloadPdf = async () => {
     setBusy('pdf');
@@ -96,6 +98,26 @@ export default function ExportModal({ open, sermon, onClose }) {
     } finally {
       setBusy(null);
     }
+  };
+
+  const copyForHolyrics = async () => {
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(holyricsText);
+      toast('Texto de projeção copiado');
+    } catch (err) {
+      const message = 'Não foi possível copiar. Permita o acesso à área de transferência ou baixe o arquivo .txt.';
+      setError(message);
+      toastError(err?.message || message);
+    }
+  };
+
+  const downloadForHolyrics = () => {
+    saveBlob(
+      new Blob([`\uFEFF${holyricsText}`], { type: 'text/plain;charset=utf-8' }),
+      `${baseName}-holyrics.txt`,
+    );
+    toast('Arquivo para projeção baixado');
   };
 
   const openPrint = async () => {
@@ -198,6 +220,27 @@ export default function ExportModal({ open, sermon, onClose }) {
                 {busy === 'backup' ? <span className="spinner" /> : <Icon name="download" size={15} />}
                 Baixar backup
               </button>
+            </div>
+          </div>
+
+          <div className="export-card">
+            <span className="export-icon export-icon-muted">
+              <Icon name="file" size={21} />
+            </span>
+            <div className="export-info">
+              <h3>Projeção no Holyrics</h3>
+              <p>
+                Organiza o título, a introdução, os pontos e a conclusão em blocos curtos, separados
+                por linhas em branco para revisar e colar no Holyrics.
+              </p>
+              <div className="export-actions">
+                <button className="btn btn-sm" onClick={copyForHolyrics}>
+                  <Icon name="copy" size={15} /> Copiar texto
+                </button>
+                <button className="btn btn-sm" onClick={downloadForHolyrics}>
+                  <Icon name="download" size={15} /> Baixar .txt
+                </button>
+              </div>
             </div>
           </div>
         </div>

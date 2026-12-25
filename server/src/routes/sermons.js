@@ -138,7 +138,12 @@ router.get('/', async (req, res) => {
 });
 
 router.get('/pdf/status', async (req, res) => {
-  res.json(getPdfBrowserStatus());
+  try {
+    res.json(await getPdfBrowserStatus());
+  } catch (err) {
+    console.error('[pdf status error]', err);
+    res.status(500).json({ error: 'Não foi possível verificar o navegador do PDF.' });
+  }
 });
 
 router.get('/:id/backup', async (req, res) => {

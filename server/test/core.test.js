@@ -21,6 +21,7 @@ import { crossReferences } from '../src/providers/crossrefs.js';
 import { getStudyNotes } from '../src/providers/commentary.js';
 import { renderPrintHtml } from '../src/services/pdf.js';
 import { chapter, suggest } from '../../web/src/lib/api.js';
+import { buildHolyricsText } from '../../web/src/lib/holyrics.js';
 
 test('cliente da Bíblia envia versão, livro e capítulo no contrato do painel', async () => {
   const originalFetch = globalThis.fetch;
@@ -433,4 +434,30 @@ test('gera HTML de impressão com seções e referências', () => {
   assert.ok(html.includes('Púlpito · Manuscrito'));
   assert.ok(html.includes('@media print'));
   assert.ok(!html.includes('<script>'));
+});
+
+test('prepara o sermão em blocos de projeção para Holyrics', () => {
+  const output = buildHolyricsText({
+    title: 'A esperança',
+    theme: 'Fé e coragem',
+    sections: {
+      introduction: { html: '<p>Deus está conosco &amp; nos sustenta.</p>' },
+      developments: [{ title: 'Primeiro ponto', html: '<p>Uma mensagem para projetar.</p>' }],
+      conclusion: { html: '<p>Amém.</p>' },
+    },
+  });
+  assert.equal(
+    output,
+    'A esperança\nFé e coragem\n\nIntrodução\nDeus está conosco & nos sustenta.\n\nPrimeiro ponto\nUma mensagem para projetar.\n\nConclusão\nAmém.',
+  );
+  assert.ok(output.split('\n\n').every((slide) => slide.split('\n').length <= 4));
+
+  const longText = buildHolyricsText({
+    title: 'Sermão longo',
+    sections: {
+      introduction: { html: `<p>${Array(40).fill('palavra').join(' ')}</p>` },
+    },
+  });
+  assert.ok(longText.includes('Introdução (continuação)'));
+  assert.ok(longText.split('\n\n').every((slide) => slide.split('\n').length <= 4));
 });

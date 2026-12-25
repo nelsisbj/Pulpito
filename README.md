@@ -86,6 +86,8 @@ Bolls; caches e arquivos PDF ficam no diretório de dados do servidor.
   `data/pdfs/<id>.pdf`. Se o app sair do ar, o arquivo continua no disco.
 - **Exportar** no editor: baixar o PDF na hora, baixar um **backup completo em
   JSON** e **imprimir/salvar como PDF** pelo navegador.
+- **Holyrics**: copiar ou baixar um `.txt` com o sermão dividido em blocos curtos
+  para projeção, um bloco por tela.
 - O PDF inclui título, tema, tempo estimado, tags, introdução, pontos,
   conclusão e a lista de referências citadas.
 - O download manual também atualiza a cópia de segurança.
@@ -236,8 +238,8 @@ pnpm start
 ```
 
 Acesse <http://127.0.0.1:4000>. O Express serve o build do Vite.
-O build instala o Chromium usado pelo servidor para gerar PDFs, inclusive em
-hospedagens Linux sem Chrome pré-instalado.
+O build instala o Chromium headless dentro de `node_modules` para gerar PDFs,
+inclusive em hospedagens Linux sem Chrome pré-instalado.
 O `server/public/` é gerado pelo build e não é versionado.
 
 ### Primeiro uso

@@ -1,6 +1,5 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { chromium } from 'playwright-core';
 import { AUTO_PDF_ENABLED, CHROME_PATH, PDF_DELAY_MS, PDF_INTERVAL_MS, PDF_DIR } from '../config.js';
 import { pool } from '../db.js';
 import { findReferences } from '../../../shared/references.js';
@@ -29,37 +28,43 @@ function findBrowserExecutable() {
 
 async function getBrowser() {
   if (!browserInstance) {
+    process.env.PLAYWRIGHT_BROWSERS_PATH = '0';
+    const { chromium } = await import('playwright-core');
     const options = { args: ['--no-sandbox', '--disable-setuid-sandbox'] };
     const executablePath = findBrowserExecutable();
-    if (executablePath) {
-      browserInstance = await chromium.launch({ ...options, executablePath });
-    } else {
-      let launchError;
-      for (const channel of [undefined, 'chrome', 'msedge']) {
-        try {
-          browserInstance = await chromium.launch({
-            ...options,
-            ...(channel ? { channel } : {}),
-          });
-          break;
-        } catch (err) {
-          launchError = err;
-        }
+    const bundledBrowser = chromium.executablePath();
+    const attempts = [
+      ...(executablePath ? [{ label: executablePath, launch: { executablePath } }] : []),
+      ...(fs.existsSync(bundledBrowser) && bundledBrowser !== executablePath
+        ? [{ label: 'Chromium instalado pelo Púlpito', launch: { executablePath: bundledBrowser } }]
+        : []),
+      { label: 'Chromium completo do Playwright', launch: { channel: 'chromium' } },
+      { label: 'Chromium do Playwright', launch: {} },
+      { label: 'Chrome', launch: { channel: 'chrome' } },
+      { label: 'Edge', launch: { channel: 'msedge' } },
+    ];
+    const errors = [];
+    for (const attempt of attempts) {
+      try {
+        browserInstance = await chromium.launch({ ...options, ...attempt.launch });
+        break;
+      } catch (err) {
+        errors.push(`${attempt.label}: ${err.message}`);
       }
-      if (!browserInstance) {
-        throw new Error(
-          'Não foi possível iniciar o Chromium, Chrome ou Edge. Instale o navegador ou configure CHROME_PATH.',
-          { cause: launchError },
-        );
-      }
+    }
+    if (!browserInstance) {
+      throw new Error(`Não foi possível iniciar um navegador para gerar o PDF. ${errors.join(' | ')}`);
     }
   }
   return browserInstance;
 }
 
-export function getPdfBrowserStatus() {
+export async function getPdfBrowserStatus() {
+  process.env.PLAYWRIGHT_BROWSERS_PATH = '0';
+  const { chromium } = await import('playwright-core');
+  const bundledBrowser = chromium.executablePath();
   return {
-    executable: findBrowserExecutable(),
+    executable: findBrowserExecutable() || (fs.existsSync(bundledBrowser) ? bundledBrowser : null),
     active: Boolean(browserInstance),
   };
 }
