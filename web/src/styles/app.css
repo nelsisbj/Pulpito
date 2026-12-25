@@ -2415,6 +2415,54 @@ html[data-theme="dark"] .verse-ref {
   color: var(--muted);
 }
 
+.text-review-list {
+  display: grid;
+  gap: 12px;
+}
+
+.text-review-match {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.text-review-labels,
+.text-review-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.text-review-labels span {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.text-review-message {
+  margin: 10px 0 5px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.text-review-original {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.text-review-options .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
 .segmented {
   display: inline-flex;
   padding: 3px;

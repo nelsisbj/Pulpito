@@ -9,6 +9,7 @@ import MusicPanel from './MusicPanel.jsx';
 import MusicPlayer from './MusicPlayer.jsx';
 import ExportModal from './ExportModal.jsx';
 import ShareModal from './ShareModal.jsx';
+import TextReviewModal from './TextReviewModal.jsx';
 import { useToast } from './Toast.jsx';
 import { api } from '../lib/api.js';
 import { findReferences } from '@shared/references.js';
@@ -205,6 +206,8 @@ export default function Editor({
   const [focusTarget, setFocusTarget] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [textReview, setTextReview] = useState(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
 
   const saveTimer = useRef(null);
   const saveSeq = useRef(0);
@@ -220,6 +223,7 @@ export default function Editor({
   const referenceInsertRequest = useRef(0);
   const addChapterVerses = useRef(new Map());
   const suggestAbort = useRef(null);
+  const reviewAbort = useRef(null);
   const addCommandPending = useRef(false);
   const referenceVersePending = useRef(new Set());
   const hideTooltipTimer = useRef(null);
@@ -227,6 +231,7 @@ export default function Editor({
 
   const translation = draft.settings?.translation || profile?.settings?.translation || 'ARA';
   const spellCheck = profile?.settings?.spellCheck !== false;
+  const languageToolEnabled = profile?.settings?.languageToolEnabled === true;
   const wpm = profile?.wpm || 150;
 
   useEffect(() => {
@@ -256,6 +261,93 @@ export default function Editor({
     };
   }, [draft.sections, wpm]);
 
+  const reviewActiveSection = async () => {
+    const sectionId = activeId;
+    const editor = richRefs.current.get(sectionId);
+    if (!editor) {
+      toastError('Clique dentro de uma seção do sermão antes de revisar.');
+      return;
+    }
+
+    const { text } = editor.getReviewMap();
+    if (!text.trim()) {
+      toast('Escreva algum texto nesta seção antes de revisar.');
+      return;
+    }
+    if (text.length > 20_000) {
+      toastError('Revise uma seção por vez (limite de 20.000 caracteres).');
+      return;
+    }
+
+    reviewAbort.current?.abort();
+    const controller = new AbortController();
+    reviewAbort.current = controller;
+    setReviewBusy(true);
+    try {
+      const result = await api.reviewText(text, controller.signal);
+      setTextReview({
+        sectionId,
+        text,
+        matches: result.matches.map((match, index) => ({
+          ...match,
+          id: `${Date.now()}-${index}`,
+          original: text.slice(match.offset, match.offset + match.length),
+        })),
+      });
+    } catch (err) {
+      if (err.name !== 'AbortError') toastError(err.message || 'Não foi possível revisar o texto.');
+    } finally {
+      if (reviewAbort.current === controller) {
+        reviewAbort.current = null;
+        setReviewBusy(false);
+      }
+    }
+  };
+
+  const closeTextReview = () => {
+    reviewAbort.current?.abort();
+    reviewAbort.current = null;
+    setReviewBusy(false);
+    setTextReview(null);
+  };
+
+  const applyTextSuggestion = (match, replacement) => {
+    const editor = richRefs.current.get(textReview?.sectionId);
+    const currentMap = editor?.getReviewMap?.();
+    const end = match.offset + match.length;
+    if (!editor || currentMap.text !== textReview.text || currentMap.text.slice(match.offset, end) !== match.original) {
+      toastError('O texto mudou desde a revisão. Revise a seção novamente para evitar uma alteração incorreta.');
+      closeTextReview();
+      return;
+    }
+    if (!editor.replaceReviewText(match.offset, end, replacement)) {
+      toastError('Não foi possível aplicar essa sugestão com segurança.');
+      return;
+    }
+
+    const updatedText = textReview.text.slice(0, match.offset) + replacement + textReview.text.slice(end);
+    const delta = replacement.length - match.length;
+    const remaining = textReview.matches
+      .filter((item) => item.id !== match.id)
+      .filter((item) => item.offset + item.length <= match.offset || item.offset >= end)
+      .map((item) => {
+        const offset = item.offset >= end ? item.offset + delta : item.offset;
+        return {
+          ...item,
+          offset,
+          original: updatedText.slice(offset, offset + item.length),
+        };
+      });
+
+    if (!remaining.length) {
+      setTextReview(null);
+      toast('Sugestão aplicada');
+      return;
+    }
+    setTextReview({ ...textReview, text: updatedText, matches: remaining });
+    toast('Sugestão aplicada');
+  };
+
   // Carregamento de música
   useEffect(() => {
     api.musicFeatured().then((r) => setFeatured(r.featured || [])).catch(() => {});
@@ -272,6 +364,7 @@ export default function Editor({
       addCommandSuggestionRequest.current += 1;
       referenceInsertRequest.current += 1;
       suggestAbort.current?.abort();
+      reviewAbort.current?.abort();
       ambientRef.current?.dispose();
       if (dirtyRef.current) api.updateSermon(draftRef.current.id, draftRef.current).catch(() => {});
     },
@@ -1161,6 +1254,8 @@ export default function Editor({
           <Toolbar
             onInsertVerse={() => setBible({ open: true, ref: null, mode: 'read' })}
             onSuggest={suggestAtCursor}
+            onReview={languageToolEnabled ? reviewActiveSection : undefined}
+            reviewBusy={reviewBusy}
           />
           <div className="paper">
             <section className="section-block">
@@ -1540,6 +1635,11 @@ export default function Editor({
 
       <ExportModal open={exportOpen} sermon={draft} onClose={() => setExportOpen(false)} />
       <ShareModal open={shareOpen} sermon={draft} onClose={() => setShareOpen(false)} />
+      <TextReviewModal
+        review={textReview}
+        onApply={applyTextSuggestion}
+        onClose={closeTextReview}
+      />
 
       {railOpen ? <div className="rail-backdrop" onClick={() => setRailOpen(false)} /> : null}
     </div>

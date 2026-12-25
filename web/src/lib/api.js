@@ -100,6 +100,14 @@ export async function saveProfile(patch) {
   });
 }
 
+export async function reviewText(text, signal) {
+  return request('/text/review', {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+    signal,
+  });
+}
+
 export async function calibrate(seconds, words) {
   return request('/profile/calibrate', {
     method: 'POST',
@@ -288,6 +296,7 @@ export const api = {
   register,
   profile,
   saveProfile,
+  reviewText,
   calibrate,
   listSermons,
   getSermon,

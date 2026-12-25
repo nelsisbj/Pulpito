@@ -22,6 +22,7 @@ export default function SettingsModal({
   const [fontSize, setFontSize] = useState(19);
   const [translation, setTranslation] = useState('ARA');
   const [spellCheck, setSpellCheck] = useState(true);
+  const [languageToolEnabled, setLanguageToolEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -34,6 +35,7 @@ export default function SettingsModal({
     setFontSize(profile?.settings?.fontSize || 19);
     setTranslation(profile?.settings?.translation || 'ARA');
     setSpellCheck(profile?.settings?.spellCheck !== false);
+    setLanguageToolEnabled(profile?.settings?.languageToolEnabled === true);
     setError(null);
   }, [open, profile]);
 
@@ -52,6 +54,7 @@ export default function SettingsModal({
           fontSize,
           translation,
           spellCheck,
+          languageToolEnabled,
         },
       });
       onClose();
@@ -215,6 +218,22 @@ export default function SettingsModal({
           />
         </div>
 
+        <div className="settings-row">
+          <div>
+            <strong>Revisão gramatical e concordância</strong>
+            <span>
+              Ative para mostrar o botão Revisar no editor. O texto da seção ativa só é enviado ao
+              LanguageTool quando você pedir a revisão; as sugestões nunca são aplicadas sozinhas.
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={languageToolEnabled}
+            onChange={(event) => setLanguageToolEnabled(event.target.checked)}
+            aria-label="Ativar revisão gramatical com LanguageTool"
+          />
+        </div>
+
         {stats?.topTags?.length ? (
           <div className="settings-row">
             <div>
@@ -233,7 +252,8 @@ export default function SettingsModal({
 
         <p className="hint" style={{ margin: 0 }}>
           Seus sermões e preferências ficam salvos no banco de dados do Púlpito. Consultas de texto
-          bíblico são enviadas ao provedor Bolls.
+          bíblico são enviadas ao provedor Bolls. A revisão gramatical envia somente a seção
+          ativa ao LanguageTool, e apenas quando você clicar em Revisar.
         </p>
         {error ? <p className="hint" style={{ color: 'var(--danger)' }}>{error}</p> : null}
       </div>

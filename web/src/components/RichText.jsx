@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { decorateReferences, insertTextAtCaret, isEditorEmpty, normalizeRefSpans, selectionInside, serializeEditorHtml } from '../lib/editor.js';
+import { decorateReferences, getEditorReviewMap, insertTextAtCaret, isEditorEmpty, normalizeRefSpans, replaceEditorTextRange, selectionInside, serializeEditorHtml } from '../lib/editor.js';
 
 const RichText = forwardRef(function RichText(
   {
@@ -23,6 +23,14 @@ const RichText = forwardRef(function RichText(
 
   useImperativeHandle(ref, () => ({
     getEl: () => elRef.current,
+    getReviewMap: () => getEditorReviewMap(elRef.current),
+    replaceReviewText: (start, end, replacement) => {
+      const el = elRef.current;
+      const map = getEditorReviewMap(el);
+      if (!replaceEditorTextRange(el, map.points, start, end, replacement)) return false;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    },
     decorate: () => {
       if (!elRef.current) return;
       if (decorateReferences(elRef.current)) onChange(elRef.current.innerHTML);

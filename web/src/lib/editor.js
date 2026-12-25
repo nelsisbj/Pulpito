@@ -1,6 +1,72 @@
 import { findReferences, parseReference } from '@shared/references.js';
 
 export const REF_CLASS = 'verse-ref';
+const BLOCK_TAGS = new Set(['BLOCKQUOTE', 'DIV', 'H2', 'H3', 'LI', 'P']);
+
+export function getEditorReviewMap(root) {
+  const chars = [];
+  const points = [];
+  const addBoundary = () => {
+    if (chars.length && !/\s/.test(chars[chars.length - 1])) {
+      chars.push('\n');
+      points.push(null);
+    }
+  };
+  const visit = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      for (let offset = 0; offset < node.nodeValue.length; offset += 1) {
+        chars.push(node.nodeValue[offset]);
+        points.push({ node, offset });
+      }
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    if (node.getAttribute('contenteditable') === 'false') {
+      addBoundary();
+      return;
+    }
+    if (node.tagName === 'BR') {
+      addBoundary();
+      return;
+    }
+    const isBlock = BLOCK_TAGS.has(node.tagName);
+    if (isBlock) addBoundary();
+    for (const child of node.childNodes) visit(child);
+    if (isBlock) addBoundary();
+  };
+
+  for (const child of root?.childNodes || []) visit(child);
+  while (chars.length && /\s/.test(chars[0])) {
+    chars.shift();
+    points.shift();
+  }
+  while (chars.length && /\s/.test(chars[chars.length - 1])) {
+    chars.pop();
+    points.pop();
+  }
+  return { text: chars.join(''), points };
+}
+
+export function replaceEditorTextRange(root, points, start, end, replacement) {
+  if (!root || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) return false;
+  const first = points[start];
+  const last = points[end - 1];
+  if (!first || !last) return false;
+
+  const range = document.createRange();
+  range.setStart(first.node, first.offset);
+  range.setEnd(last.node, last.offset + 1);
+  range.deleteContents();
+  const inserted = document.createTextNode(replacement);
+  range.insertNode(inserted);
+  range.setStartAfter(inserted);
+  range.collapse(true);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  root.focus();
+  return true;
+}
 
 export function isInside(root, node) {
   return Boolean(root && node && (root === node || root.contains(node)));

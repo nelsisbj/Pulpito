@@ -20,8 +20,78 @@ import { scorePhrase, suggestVerse } from '../src/services/suggest.js';
 import { crossReferences } from '../src/providers/crossrefs.js';
 import { getStudyNotes } from '../src/providers/commentary.js';
 import { renderPrintHtml } from '../src/services/pdf.js';
+import { reviewText as reviewLanguageToolText } from '../src/services/languageTool.js';
 import { chapter, suggest } from '../../web/src/lib/api.js';
 import { buildHolyricsText } from '../../web/src/lib/holyrics.js';
+
+test('LanguageTool recebe texto em pt-BR e devolve sugestões normalizadas', async () => {
+  const originalFetch = globalThis.fetch;
+  const replacements = Array.from({ length: 6 }, (_, index) => ({ value: `opção ${index + 1}` }));
+  let requestBody;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(String(url), 'https://api.languagetool.org/v2/check');
+    requestBody = new URLSearchParams(options.body);
+    return new Response(
+      JSON.stringify({
+        matches: [
+          {
+            message: 'Verifique a concordância.',
+            shortMessage: 'Concordância',
+            offset: 4,
+            length: 5,
+            replacements,
+            context: { text: 'Um frase incorreta.', offset: 3, length: 5 },
+            rule: { issueType: 'grammar', category: { name: 'Gramática' } },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  };
+
+  try {
+    const result = await reviewLanguageToolText('Uma frase incorreta.');
+    assert.equal(requestBody.get('language'), 'pt-BR');
+    assert.equal(requestBody.get('text'), 'Uma frase incorreta.');
+    assert.deepEqual(result.matches[0], {
+      message: 'Verifique a concordância.',
+      shortMessage: 'Concordância',
+      offset: 4,
+      length: 5,
+      replacements: [
+        { value: 'opção 1' },
+        { value: 'opção 2' },
+        { value: 'opção 3' },
+        { value: 'opção 4' },
+        { value: 'opção 5' },
+      ],
+      context: { text: 'Um frase incorreta.', offset: 3, length: 5 },
+      rule: { issueType: 'grammar', category: 'Gramática' },
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('LanguageTool rejeita texto vazio ou acima do limite sem chamar o serviço', async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    throw new Error('fetch não deveria ser chamado');
+  };
+
+  try {
+    await assert.rejects(reviewLanguageToolText('  '), { status: 400, code: 'empty_text' });
+    await assert.rejects(reviewLanguageToolText('a'.repeat(20_001)), {
+      status: 413,
+      code: 'text_too_long',
+    });
+    assert.equal(called, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test('cliente da Bíblia envia versão, livro e capítulo no contrato do painel', async () => {
   const originalFetch = globalThis.fetch;

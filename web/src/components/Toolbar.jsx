@@ -5,7 +5,7 @@ import { exec, restoreNativeRange, saveNativeRange, selectionState } from '../li
 const TEXT_COLORS = ['#211d17', '#7c7162', '#9d3a31', '#b35a2e', '#a97c39', '#2f5d50', '#3b5b8c', '#6b4a8c'];
 const HIGHLIGHTS = ['#f6e3a1', '#f7c9c0', '#cfe8d8', '#cfe0f5', '#e6d6f5', '#f2d9b5', '#e8e3d8'];
 
-export default function Toolbar({ onInsertVerse, onSuggest, disabled }) {
+export default function Toolbar({ onInsertVerse, onSuggest, onReview, reviewBusy = false, disabled }) {
   const [active, setActive] = useState({});
   const [block, setBlock] = useState('p');
   const [palette, setPalette] = useState(null);
@@ -212,6 +212,20 @@ export default function Toolbar({ onInsertVerse, onSuggest, disabled }) {
       </button>
 
       <div style={{ flex: 1 }} />
+
+      {onReview ? (
+        <button
+          type="button"
+          className="tool-btn"
+          title="Revisar texto"
+          aria-label="Revisar texto"
+          disabled={reviewBusy}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onReview}
+        >
+          {reviewBusy ? <span className="spinner" /> : <Icon name="sparkles" size={16} />}
+        </button>
+      ) : null}
 
       <button
         type="button"
