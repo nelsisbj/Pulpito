@@ -83,19 +83,19 @@ test('YouVersion expõe versões autorizadas e lê capítulos com atribuição',
     assert.equal(chapter.verses[0].text, 'Porque Deus amou o mundo.');
     assert.equal(chapter.attribution, 'Texto de atribuição de teste.');
 
-    const matches = await searchYouVersion('YV_129', 'Porque Deus amou', { whole: true });
+    const matches = await searchYouVersion('YV_129', '“Porque Deus amou, o mundo!”', { whole: true });
     assert.equal(matches[0].translation, 'YV_129');
     assert.equal(matches[0].translationLabel, 'NVI');
     assert.equal(matches[0].attribution, 'Texto de atribuição de teste.');
 
-    const suggestion = await suggestVerse('Porque Deus amou o mundo', {
+    const suggestion = await suggestVerse('Porque Deus amou, o mundo!', {
       translation: 'YV_129',
       whole: true,
     });
     assert.equal(suggestion.match.translation, 'NVI');
     assert.equal(suggestion.match.translationId, 'YV_129');
     assert.equal(suggestion.match.attribution, 'Texto de atribuição de teste.');
-    await suggestVerse('Porque Deus amou o mundo', { translation: 'YV_129', whole: true });
+    await suggestVerse('Porque Deus amou, o mundo!', { translation: 'YV_129', whole: true });
     assert.equal(youVersionSearchCalls, 3);
     assert.ok(requests.every(({ url }) => url.searchParams.get('bible_id') === null || url.searchParams.get('bible_id') === '129'));
   } finally {

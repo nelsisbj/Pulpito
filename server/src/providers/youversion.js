@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { parseFragment } from 'parse5';
 import { BOOKS, BOOK_BY_ID } from '../../../shared/books.js';
+import { foldText } from '../../../shared/references.js';
 import { cleanVerseHtml, cleanVerseText, escapeHtml } from '../lib/html.js';
 
 const API_BASE = 'https://api.youversion.com/v1';
@@ -261,6 +262,13 @@ function parsePassageId(passageId) {
   };
 }
 
+function normalizeSearchText(value) {
+  return foldText(value)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function loadChapter(version, bookId, chapter, signal) {
   const bookCode = usfmBook(bookId);
   if (!bookCode) {
@@ -351,9 +359,9 @@ export async function searchYouVersion(translation, query, { limit = 20, whole =
     const passageText = selected.map((verse) => verse.text).join(' ');
     if (!passageText) continue;
     if (whole) {
-      const normalizedQuery = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const normalizedPassage = passageText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      if (!normalizedPassage.includes(normalizedQuery)) continue;
+      const normalizedQuery = normalizeSearchText(text);
+      const normalizedPassage = normalizeSearchText(passageText);
+      if (!normalizedQuery || !normalizedPassage.includes(normalizedQuery)) continue;
     }
     matches.push({
       translation: version.id,
