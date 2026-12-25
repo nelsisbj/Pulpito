@@ -89,9 +89,9 @@ Bolls; caches e arquivos PDF ficam no diretório de dados do servidor.
 - O PDF inclui título, tema, tempo estimado, tags, introdução, pontos,
   conclusão e a lista de referências citadas.
 - O download manual também atualiza a cópia de segurança.
-- Requer Chromium, Chrome ou Edge para a geração direta. O app tenta os
-  navegadores instalados; se necessário, configure `CHROME_PATH`. Sem eles, a
-  opção **Imprimir** usa o diálogo do navegador (“Salvar como PDF”).
+- A geração direta usa o Chromium instalado durante `pnpm build` no servidor;
+  em desenvolvimento, também detecta Chrome/Edge instalados. `CHROME_PATH` é
+  opcional para apontar a um navegador específico.
 
 ![Exportar e cópia de segurança](screenshots/22-exportar.png)
 
@@ -236,6 +236,8 @@ pnpm start
 ```
 
 Acesse <http://127.0.0.1:4000>. O Express serve o build do Vite.
+O build instala o Chromium usado pelo servidor para gerar PDFs, inclusive em
+hospedagens Linux sem Chrome pré-instalado.
 O `server/public/` é gerado pelo build e não é versionado.
 
 ### Primeiro uso
