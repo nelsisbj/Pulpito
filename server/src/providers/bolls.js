@@ -4,6 +4,13 @@ import { ensureDir, readJson, writeJsonAtomic } from '../lib/fsx.js';
 import { cleanVerseHtml, cleanVerseText, decodeEntities, sanitizeHtml } from '../lib/html.js';
 import { BOOK_BY_ID } from '../../../shared/books.js';
 import { getLocalTranslation, localRows, localSearch, localVersions } from './localBible.js';
+import {
+  getYouVersionChapter,
+  getYouVersionVersions,
+  hasYouVersionKey,
+  randomYouVersionVerse,
+  searchYouVersion,
+} from './youversion.js';
 
 export class BibleError extends Error {
   constructor(message, { status = 502, code = 'bible_error' } = {}) {
@@ -138,7 +145,7 @@ function assertChapter(book, chapter) {
 
 let translationsPromise = null;
 
-export async function getVersions() {
+async function getBollsVersions() {
   if (!translationsPromise) {
     translationsPromise = cached(
       'translations-v1',
@@ -159,7 +166,27 @@ export async function getVersions() {
       throw err;
     });
   }
-  return withLocalVersions(await translationsPromise);
+  return translationsPromise;
+}
+
+export async function getVersions() {
+  const [bollsResult, youVersionResult] = await Promise.allSettled([
+    getBollsVersions(),
+    getYouVersionVersions(),
+  ]);
+  if (hasYouVersionKey() && youVersionResult.status === 'rejected') throw youVersionResult.reason;
+  if (
+    bollsResult.status === 'rejected' &&
+    (youVersionResult.status === 'rejected' || !youVersionResult.value.length)
+  ) {
+    throw bollsResult.reason;
+  }
+
+  const groups = await withLocalVersions(
+    bollsResult.status === 'fulfilled' ? bollsResult.value : [],
+  );
+  if (youVersionResult.status === 'fulfilled') groups.push(...youVersionResult.value);
+  return groups;
 }
 
 /** Versões locais licenciadas, além das servidas pela API pública. */
@@ -199,6 +226,9 @@ export async function getChapter(translation, book, chapter) {
       verses: rows,
     };
   }
+
+  const youVersion = await getYouVersionChapter(translation, book, chapter);
+  if (youVersion) return youVersion;
 
   const tr = assertTranslation(translation);
   const { book: b, chapter: c } = assertChapter(book, chapter);
@@ -247,6 +277,10 @@ export async function getVerse(ref, translation = 'ARA') {
   }
   return {
     translation: chapterData.translation,
+    translationLabel: chapterData.translationLabel || chapterData.translation,
+    versionName: chapterData.versionName || '',
+    provider: chapterData.provider || 'bolls',
+    attribution: chapterData.attribution || '',
     bookId: ref.bookId,
     bookName: chapterData.bookName,
     chapter: ref.chapter,
@@ -283,6 +317,9 @@ export async function search(translation, query, { limit = 20, whole = false, si
   if (local) {
     return (await localSearch(local.id, q, { limit })) || [];
   }
+
+  const youVersionResults = await searchYouVersion(translation, q, { limit, whole, signal });
+  if (youVersionResults) return youVersionResults;
 
   const tr = assertTranslation(translation);
   const key = `search:${tr}:${whole ? 'w' : 's'}:${limit}:${q.toLowerCase()}`;
@@ -323,6 +360,9 @@ export async function search(translation, query, { limit = 20, whole = false, si
 }
 
 export async function randomVerse(translation = 'ARA') {
+  const youVersion = await randomYouVersionVerse(translation);
+  if (youVersion) return youVersion;
+
   const tr = assertTranslation(translation);
   const row = await fetchJson(`${BIBLE_BASE}/get-random-verse/${tr}/`);
   return {

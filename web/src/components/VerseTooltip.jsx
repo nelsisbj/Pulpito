@@ -5,7 +5,7 @@ import Icon from './Icon.jsx';
 
 const cache = new Map();
 
-export default function VerseTooltip({ data, translation, onClose, onInsert, onStudy, onCompare, onKeepOpen }) {
+export default function VerseTooltip({ data, translation, translationLabel, onClose, onInsert, onStudy, onCompare, onKeepOpen }) {
   const [state, setState] = useState({ loading: true, verse: null, error: null });
   const ref = useRef(null);
   const [position, setPosition] = useState(null);
@@ -21,7 +21,7 @@ export default function VerseTooltip({ data, translation, onClose, onInsert, onS
         setState({ loading: true, verse: null, error: null });
         try {
           const verse = await api.verse(data.ref, translation);
-          cache.set(key, verse);
+          if (verse.provider !== 'youversion') cache.set(key, verse);
           if (!cancelled) setState({ loading: false, verse, error: null });
         } catch (err) {
           if (!cancelled) setState({ loading: false, verse: null, error: err.message });
@@ -78,7 +78,7 @@ export default function VerseTooltip({ data, translation, onClose, onInsert, onS
     >
       <div className="tooltip-head">
         <span className="tooltip-ref">{data.ref}</span>
-        <span className="tooltip-version">{translation}</span>
+        <span className="tooltip-version">{translationLabel || translation}</span>
       </div>
       {state.loading ? (
         <div className="tooltip-loading">
@@ -91,6 +91,7 @@ export default function VerseTooltip({ data, translation, onClose, onInsert, onS
       ) : (
         <p className="tooltip-text">{verse?.text}</p>
       )}
+      {verse?.attribution ? <small className="tooltip-attribution">{verse.attribution}</small> : null}
       {verse ? (
         <div className="tooltip-actions">
           <button

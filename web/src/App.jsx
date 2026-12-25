@@ -90,7 +90,10 @@ export default function App() {
       try {
         const [profileData, versionsData, list, statsData] = await Promise.all([
           api.profile(),
-          api.versions().catch(() => ({ portuguese: FALLBACK_VERSIONS })),
+          api.versions().catch((err) => {
+            if (!cancelled) toastError(err.message || 'Não foi possível carregar as versões bíblicas.');
+            return { portuguese: FALLBACK_VERSIONS };
+          }),
           api.listSermons(),
           api.stats(),
         ]);

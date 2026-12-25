@@ -199,7 +199,7 @@ export default function SettingsModal({
           >
             {(versions || []).map((version) => (
               <option key={version.id} value={version.id}>
-                {version.id} · {version.name}
+                {version.code || version.id} · {version.name}
               </option>
             ))}
           </select>

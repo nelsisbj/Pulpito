@@ -230,6 +230,7 @@ export default function Editor({
   const ambientRef = useRef(null);
 
   const translation = draft.settings?.translation || profile?.settings?.translation || 'ARA';
+  const translationLabel = versions?.find((version) => version.id === translation)?.code || translation;
   const spellCheck = profile?.settings?.spellCheck !== false;
   const languageToolEnabled = profile?.settings?.languageToolEnabled === true;
   const wpm = profile?.wpm || 150;
@@ -1238,7 +1239,7 @@ export default function Editor({
             <Icon name="text" size={14} /> <strong>{metrics.words}</strong> palavras
           </span>
           <span className="meta-item">
-            <Icon name="bible" size={14} /> <strong>{translation}</strong>
+            <Icon name="bible" size={14} /> <strong>{translationLabel}</strong>
           </span>
           <span className="meta-item">
             <Icon name="tag" size={14} /> <strong>{draft.tags?.length || 0}</strong> temas
@@ -1547,6 +1548,7 @@ export default function Editor({
       <VerseTooltip
         data={tooltip}
         translation={translation}
+        translationLabel={translationLabel}
         onClose={() => setTooltip(null)}
         onKeepOpen={() => clearTimeout(hideTooltipTimer.current)}
         onInsert={insertVerse}
@@ -1666,6 +1668,7 @@ function SuggestionPopover({ suggestion, onAccept, onReference, onClose }) {
           <span>{match.translation}</span>
         </div>
         <p className="suggest-text">{match.text}</p>
+        {match.attribution && <small className="small muted">{match.attribution}</small>}
       </div>
       <div className="suggest-foot">
         <button className="btn btn-primary btn-sm" onClick={onAccept}>

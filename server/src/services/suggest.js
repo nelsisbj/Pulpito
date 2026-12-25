@@ -54,9 +54,16 @@ function quoteToResult(quote, score) {
     verseStart: quote.verseStart,
     verseEnd: quote.verseEnd || null,
     text: quote.text,
-    translation: quote.translation || 'ARA',
+    translation: quote.translationLabel || quote.translation || 'ARA',
+    translationId: quote.translation || 'ARA',
+    translationLabel: quote.translationLabel || quote.translation || 'ARA',
+    attribution: quote.attribution || '',
     score: Math.round(score * 100) / 100,
   };
+}
+
+function isYouVersionTranslation(translation) {
+  return /^YV_\d+$/i.test(String(translation || ''));
 }
 
 /**
@@ -72,6 +79,8 @@ async function localizeMatch(raw, match, translation) {
       ...match,
       text: verse.text,
       translation,
+      translationLabel: verse.translationLabel || translation,
+      attribution: verse.attribution || '',
       score: Math.max(match.score, scorePhrase(raw, verse.text)),
     };
   } catch {
@@ -116,12 +125,17 @@ function pickExactPhrase(query, candidates) {
     .map((item) => ({ ...item, score: 1 }));
 }
 
-async function searchAcrossPortugueseVersions(query, signal) {
+async function searchAcrossPortugueseVersions(query, signal, preferredTranslation) {
   const groups = await getVersions();
   const translations = [...new Set(
     groups
       .filter((group) => /portugu/i.test(group.language))
-      .flatMap((group) => group.translations.map((translation) => translation.id)),
+      .flatMap((group) => group.translations
+        .filter((translation) => (
+          translation.provider !== 'youversion' ||
+          translation.id === preferredTranslation
+        ))
+        .map((translation) => translation.id)),
   )];
   if (!translations.length) return null;
 
@@ -150,7 +164,7 @@ async function searchAcrossPortugueseVersions(query, signal) {
 
     translations.forEach((translation, index) => {
       search(translation, query, {
-        limit: 12,
+        limit: 3,
         whole: true,
         signal: controllers[index].signal,
       }).then((rows) => {
@@ -185,13 +199,14 @@ export async function suggestVerse(query, { translation = 'ARA', signal, whole =
 
   const preferred = String(translation || 'ARA').toUpperCase();
   const cacheKey = `${whole ? 'all' : preferred}:${whole ? 'whole' : 'partial'}:${raw.toLowerCase()}`;
-  const cached = recent.get(cacheKey);
+  const cacheAllowed = !isYouVersionTranslation(preferred);
+  const cached = cacheAllowed ? recent.get(cacheKey) : null;
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.value;
 
   if (whole) {
     let match;
     try {
-      match = await searchAcrossPortugueseVersions(raw, signal);
+      match = await searchAcrossPortugueseVersions(raw, signal, preferred);
     } catch (err) {
       if (signal?.aborted) return { query: raw, match: null, alternatives: [], source: 'none' };
       throw err;
@@ -202,7 +217,9 @@ export async function suggestVerse(query, { translation = 'ARA', signal, whole =
       alternatives: [],
       source: match ? 'remote' : 'none',
     };
-    recent.set(cacheKey, { at: Date.now(), value });
+    if (cacheAllowed && !isYouVersionTranslation(match?.translation)) {
+      recent.set(cacheKey, { at: Date.now(), value });
+    }
     return value;
   }
 
@@ -243,7 +260,7 @@ export async function suggestVerse(query, { translation = 'ARA', signal, whole =
         .map((q) => quoteToResult(q, q.score)),
       source: 'none',
     };
-    recent.set(cacheKey, { at: Date.now(), value });
+    if (cacheAllowed) recent.set(cacheKey, { at: Date.now(), value });
     return value;
   }
 
@@ -260,7 +277,7 @@ export async function suggestVerse(query, { translation = 'ARA', signal, whole =
     alternatives,
     source,
   };
-  recent.set(cacheKey, { at: Date.now(), value });
+  if (cacheAllowed) recent.set(cacheKey, { at: Date.now(), value });
   if (recent.size > 200) {
     const oldest = [...recent.entries()].sort((a, b) => a[1].at - b[1].at)[0];
     if (oldest) recent.delete(oldest[0]);

@@ -10,7 +10,8 @@ do seu próprio ritmo de leitura.
 
 Backend em **Node.js + Express**, frontend em **React + Vite** e persistência de
 sermões, contas e preferências em **PostgreSQL**. A Bíblia usa a API pública da
-Bolls; caches e arquivos PDF ficam no diretório de dados do servidor.
+Bolls e, opcionalmente, versões autorizadas pela YouVersion Platform. Caches e
+arquivos PDF ficam no diretório de dados do servidor.
 
 ![Biblioteca](screenshots/01-library.png)
 
@@ -30,9 +31,13 @@ Bolls; caches e arquivos PDF ficam no diretório de dados do servidor.
 - Contagem de palavras e tempo estimado por seção.
 
 ### Bíblia
-- **15 traduções em português** disponíveis (ARA, NAA, NTLH, ARC09, ACF11, KJA,
-  NVT, TB10, OL, VFL, NBV07, ALM21, CNBB, MENS, NTJud), via API pública
+- **15 traduções em português** disponíveis por padrão (ARA, NAA, NTLH, ARC09,
+  ACF11, KJA, NVT, TB10, OL, VFL, NBV07, ALM21, CNBB, MENS, NTJud), via API pública
   [bolls.life](https://bolls.life).
+- Versões adicionais, incluindo a **NVI** quando licenciada para a chave do app,
+  podem ser ativadas opcionalmente pela [YouVersion Platform](https://developers.youversion.com/api/bibles).
+  O catálogo da conta determina quais versões aparecem; textos e resultados
+  mostram a atribuição exigida pela licença.
 - Leitura por livro/capítulo, busca por palavra/frase e **comparação de 2 a 4
   versões lado a lado**.
 - Inserção de versículo no sermão com referência automática.
@@ -179,6 +184,8 @@ acessível. Para abrir fora de casa, as opções são:
 
 O PostgreSQL é obrigatório. Em produção, use o banco ligado ao serviço Render e
 configure `DATABASE_URL` e `JWT_SECRET` nas variáveis do serviço web.
+Para ativar versões YouVersion, configure `YVP_APP_KEY` como variável secreta
+do serviço web. Não use prefixo `VITE_` nem coloque a chave no frontend.
 
 ---
 
@@ -333,6 +340,7 @@ DATABASE_URL=postgres://usuario:senha@localhost:5432/pulpito
 JWT_SECRET=gere-um-segredo-longo-e-aleatorio
 HOST=0.0.0.0
 DEFAULT_TRANSLATION=ARA
+YVP_APP_KEY=  # opcional; chave da YouVersion Platform, apenas no servidor
 
 # Busca automática de música (opcional)
 YOUTUBE_API_KEY=

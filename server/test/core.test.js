@@ -23,6 +23,87 @@ import { renderPrintHtml } from '../src/services/pdf.js';
 import { reviewText as reviewLanguageToolText } from '../src/services/languageTool.js';
 import { chapter, suggest } from '../../web/src/lib/api.js';
 import { buildHolyricsText } from '../../web/src/lib/holyrics.js';
+import {
+  getYouVersionChapter,
+  getYouVersionVersions,
+  searchYouVersion,
+} from '../src/providers/youversion.js';
+
+test('YouVersion expõe versões autorizadas e lê capítulos com atribuição', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.YVP_APP_KEY;
+  const requests = [];
+  let youVersionSearchCalls = 0;
+  process.env.YVP_APP_KEY = 'test-key';
+  globalThis.fetch = async (url, options) => {
+    const parsedUrl = new URL(url);
+    requests.push({ url: parsedUrl, options });
+    if (parsedUrl.hostname === 'api.youversion.com') {
+      assert.equal(options.headers['X-YVP-App-Key'], 'test-key');
+    }
+    let body;
+    if (parsedUrl.hostname === 'bolls.life' && parsedUrl.pathname.endsWith('/languages.json')) {
+      body = [{
+        language: 'Português',
+        translations: [
+          { short_name: 'ARA', full_name: 'Almeida Revista e Atualizada' },
+          { short_name: 'NTLH', full_name: 'Nova Tradução na Linguagem de Hoje' },
+          { short_name: 'NAA', full_name: 'Nova Almeida Atualizada' },
+        ],
+      }];
+    } else if (parsedUrl.hostname === 'bolls.life' && parsedUrl.pathname.includes('/v2/find/')) {
+      body = { results: [] };
+    } else if (parsedUrl.hostname !== 'api.youversion.com') {
+      throw new Error(`Host inesperado: ${parsedUrl.hostname}`);
+    } else if (parsedUrl.pathname === '/v1/bibles') {
+      body = [{ id: 129, localized_abbreviation: 'NVI', localized_title: 'Nova Versão Internacional', language_tag: 'pt' }];
+    } else if (parsedUrl.pathname === '/v1/bibles/129') {
+      body = { copyright: 'Texto de atribuição de teste.' };
+    } else if (parsedUrl.pathname === '/v1/bibles/129/passages/JHN.3') {
+      body = { content: '<span class="yv-v" v="16">16</span> Porque Deus amou o mundo.' };
+    } else if (parsedUrl.pathname === '/v1/search-verses') {
+      youVersionSearchCalls += 1;
+      body = { verses: [{ reference: 'JHN.3.16' }] };
+    } else {
+      throw new Error(`Rota inesperada: ${parsedUrl.pathname}`);
+    }
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=0' },
+    });
+  };
+
+  try {
+    const groups = await getYouVersionVersions();
+    assert.deepEqual(groups[0].translations.map(({ id, code }) => [id, code]), [['YV_129', 'NVI']]);
+
+    const chapter = await getYouVersionChapter('YV_129', 43, 3);
+    assert.equal(chapter.provider, 'youversion');
+    assert.equal(chapter.translationLabel, 'NVI');
+    assert.equal(chapter.verses[0].text, 'Porque Deus amou o mundo.');
+    assert.equal(chapter.attribution, 'Texto de atribuição de teste.');
+
+    const matches = await searchYouVersion('YV_129', 'Porque Deus amou', { whole: true });
+    assert.equal(matches[0].translation, 'YV_129');
+    assert.equal(matches[0].translationLabel, 'NVI');
+    assert.equal(matches[0].attribution, 'Texto de atribuição de teste.');
+
+    const suggestion = await suggestVerse('Porque Deus amou o mundo', {
+      translation: 'YV_129',
+      whole: true,
+    });
+    assert.equal(suggestion.match.translation, 'NVI');
+    assert.equal(suggestion.match.translationId, 'YV_129');
+    assert.equal(suggestion.match.attribution, 'Texto de atribuição de teste.');
+    await suggestVerse('Porque Deus amou o mundo', { translation: 'YV_129', whole: true });
+    assert.equal(youVersionSearchCalls, 3);
+    assert.ok(requests.every(({ url }) => url.searchParams.get('bible_id') === null || url.searchParams.get('bible_id') === '129'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.YVP_APP_KEY;
+    else process.env.YVP_APP_KEY = originalKey;
+  }
+});
 
 test('LanguageTool recebe texto em pt-BR e devolve sugestões normalizadas', async () => {
   const originalFetch = globalThis.fetch;

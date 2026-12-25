@@ -51,15 +51,22 @@ router.get('/versions', asyncHandler(async (_req, res) => {
     seen.add(version.id);
     return true;
   });
-  const preferred = ['ARA', 'NAA', 'NTLH', 'ARC09', 'ACF11', 'KJA', 'NVT', 'TB10', 'OL', 'VFL', 'NBV07', 'ALM21', 'CNBB', 'MENS'];
+  const preferred = ['ARA', 'NAA', 'NTLH', 'NVI', 'ARC09', 'ACF11', 'KJA', 'NVT', 'TB10', 'OL', 'VFL', 'NBV07', 'ALM21', 'CNBB', 'MENS'];
   const order = new Map(preferred.map((id, index) => [id, index]));
-  uniquePortuguese.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) || a.name.localeCompare(b.name, 'pt-BR'));
+  uniquePortuguese.sort(
+    (a, b) =>
+      (order.get(a.code || a.id) ?? 99) - (order.get(b.code || b.id) ?? 99) ||
+      a.name.localeCompare(b.name, 'pt-BR'),
+  );
+  const hasNvi = uniquePortuguese.some((version) => String(version.code || version.id).toUpperCase() === 'NVI');
   res.json({
     default: DEFAULT_TRANSLATION,
     portuguese: uniquePortuguese,
     languages: groups,
-    blocked: ['NVIPT'],
-    note: 'A NVI/NVIPT não é disponibilizada pela editora nesta API. Traduções locais licenciadas podem ser adicionadas em data/translations/.',
+    blocked: hasNvi ? ['NVIPT'] : ['NVI', 'NVIPT'],
+    note: hasNvi
+      ? 'As versões adicionais são disponibilizadas pela licença YouVersion configurada neste servidor.'
+      : 'A NVI só aparece quando estiver licenciada para a chave YouVersion configurada no servidor.',
   });
 }));
 

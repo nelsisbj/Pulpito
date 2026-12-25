@@ -6,6 +6,7 @@ import { htmlToText } from '../lib/utils.js';
 import { useToast } from './Toast.jsx';
 
 export default function StudyPanel({ open, translation = 'ARA', versions = [], onClose, onOpenBible, onInsert }) {
+  const translationLabel = versions.find((version) => version.id === translation)?.code || translation;
   const { toast } = useToast();
   const [activeRef, setActiveRef] = useState(open || '');
   const [tab, setTab] = useState('passage');
@@ -156,7 +157,7 @@ export default function StudyPanel({ open, translation = 'ARA', versions = [], o
             <Icon name="bible" size={18} />
             <div style={{ flex: 1 }}>
               <strong>{activeRef}</strong>
-              <div className="small muted">{verse?.translation || translation}</div>
+              <div className="small muted">{verse?.translationLabel || translationLabel}</div>
             </div>
             <select
               className="select"
@@ -165,7 +166,7 @@ export default function StudyPanel({ open, translation = 'ARA', versions = [], o
               disabled
               title="A versão é definida nos ajustes"
             >
-              <option>{translation}</option>
+              <option>{translationLabel}</option>
             </select>
           </div>
           <div
@@ -186,6 +187,7 @@ export default function StudyPanel({ open, translation = 'ARA', versions = [], o
                 ))
               : 'Passagem não encontrada nesta versão.'}
           </div>
+          {verse?.attribution ? <p className="small muted">{verse.attribution}</p> : null}
           {data?.notes?.length ? (
             <div>
               <div className="rail-title" style={{ marginTop: 8 }}>

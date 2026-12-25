@@ -1488,6 +1488,14 @@ html[data-theme="dark"] .verse-ref {
   overflow-y: auto;
 }
 
+.tooltip-attribution {
+  display: block;
+  margin-top: 7px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
 .tooltip-actions {
   display: flex;
   gap: 6px;
@@ -1959,6 +1967,11 @@ html[data-theme="dark"] .verse-ref {
   font-size: 14.5px;
   line-height: 1.6;
   color: var(--ink-soft);
+}
+
+.compare-col .small {
+  margin: 0 12px 12px;
+  line-height: 1.4;
 }
 
 /* study */

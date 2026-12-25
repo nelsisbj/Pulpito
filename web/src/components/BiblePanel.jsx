@@ -95,7 +95,7 @@ export default function BiblePanel({
       setError(null);
       try {
         const result = await api.chapter(tr, book, cap);
-        chapterCache.set(key, result);
+        if (result.provider !== 'youversion') chapterCache.set(key, result);
         setData(result);
       } catch (err) {
         setError(err.message);
@@ -441,7 +441,7 @@ export default function BiblePanel({
           >
             {portuguese.map((version) => (
               <option key={version.id} value={version.id}>
-                {version.id} · {version.name}
+                {version.code || version.id} · {version.name}
               </option>
             ))}
           </select>
@@ -450,18 +450,40 @@ export default function BiblePanel({
 
       {tab === 'compare' ? (
         <div className="version-chips">
-          {portuguese.slice(0, 12).map((version) => (
-            <button
-              key={version.id}
-              className={`chip ${compareList.includes(version.id) ? 'is-active' : ''}`}
-              onClick={() => toggleCompare(version.id)}
-              title={version.name}
-            >
-              {version.id}
-            </button>
-          ))}
+          {compareList.map((id) => {
+            const version = portuguese.find((item) => item.id === id);
+            return (
+              <button
+                key={id}
+                className="chip is-active"
+                onClick={() => toggleCompare(id)}
+                disabled={compareList.length <= 2}
+                title={version?.name || id}
+              >
+                {version?.code || id}
+              </button>
+            );
+          })}
+          <select
+            className="select"
+            value=""
+            disabled={compareList.length >= 4}
+            onChange={(event) => {
+              if (event.target.value) toggleCompare(event.target.value);
+            }}
+            aria-label="Adicionar versão à comparação"
+          >
+            <option value="">Adicionar versão...</option>
+            {portuguese
+              .filter((version) => !compareList.includes(version.id))
+              .map((version) => (
+                <option key={version.id} value={version.id}>
+                  {version.code || version.id} · {version.name}
+                </option>
+              ))}
+          </select>
           <span className="small muted" style={{ alignSelf: 'center', marginLeft: 4 }}>
-            escolha de 2 a 4
+            selecione de 2 a 4; clique em uma selecionada para remover
           </span>
         </div>
       ) : null}
@@ -558,6 +580,9 @@ export default function BiblePanel({
             ))}
             {!results.length ? <div className="empty small">Nenhum versículo encontrado.</div> : null}
           </div>
+          {results[0]?.attribution ? (
+            <p className="small muted" style={{ margin: 0 }}>{results[0].attribution}</p>
+          ) : null}
         </div>
       ) : tab === 'read' ? (
         loading ? (
@@ -630,6 +655,9 @@ export default function BiblePanel({
                 );
               })}
             </div>
+            {data?.attribution ? (
+              <p className="small muted" style={{ margin: '12px 0 0' }}>{data.attribution}</p>
+            ) : null}
           </div>
         )
       ) : selectedCount === 0 ? (
@@ -649,14 +677,19 @@ export default function BiblePanel({
             item.ok ? (
               <div className="compare-col" key={item.translation}>
                 <header>
-                  <span>{item.translation}</span>
+                  <span>{item.translationLabel || item.translation}</span>
                   <span style={{ color: 'var(--faint)', fontWeight: 500 }}>{item.verses?.length} v.</span>
                 </header>
                 <div className="compare-text">{item.text}</div>
+                {item.attribution ? <p className="small muted">{item.attribution}</p> : null}
               </div>
             ) : (
               <div className="compare-col" key={item.translation}>
-                <header>{item.translation}</header>
+                <header>
+                  {item.translationLabel ||
+                    portuguese.find((version) => version.id === item.translation)?.code ||
+                    item.translation}
+                </header>
                 <div className="compare-text" style={{ color: 'var(--danger)' }}>
                   {item.error}
                 </div>
