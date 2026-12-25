@@ -11,11 +11,28 @@ let browserInstance = null;
 const pendingPdfTimers = new Map();
 const lastPdfGenerated = new Map();
 
+function findBrowserExecutable() {
+  const candidates = [
+    CHROME_PATH,
+    process.env.CHROME_PATH,
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    process.env['PROGRAMFILES(X86)'] && path.join(process.env['PROGRAMFILES(X86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+  ].filter(Boolean);
+
+  return candidates.find((candidate) => fs.existsSync(candidate)) || null;
+}
+
 async function getBrowser() {
   if (!browserInstance) {
     const options = { args: ['--no-sandbox', '--disable-setuid-sandbox'] };
-    if (CHROME_PATH) {
-      browserInstance = await chromium.launch({ ...options, executablePath: CHROME_PATH });
+    const executablePath = findBrowserExecutable();
+    if (executablePath) {
+      browserInstance = await chromium.launch({ ...options, executablePath });
     } else {
       let launchError;
       for (const channel of [undefined, 'chrome', 'msedge']) {
