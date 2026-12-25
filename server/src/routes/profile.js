@@ -2,6 +2,7 @@ import express from 'express';
 import { pool } from '../db.js';
 import { requireAuth } from './auth.js';
 import { calculateWpm } from '../services/timing.js';
+import { countWords } from '../lib/html.js';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -58,7 +59,7 @@ router.put('/', async (req, res) => {
 });
 
 router.post('/calibrate', async (req, res) => {
-  const wpm = calculateWpm({ words: req.body?.words, seconds: req.body?.seconds });
+  const wpm = calculateWpm({ words: countWords(SAMPLE_TEXT), seconds: req.body?.seconds });
   if (!wpm || wpm < 40 || wpm > 400) {
     return res.status(400).json({ error: 'Não foi possível calcular um ritmo válido.' });
   }

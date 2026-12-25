@@ -39,7 +39,7 @@ export default function CalibrationModal({ open, sample, profile, onClose, onDon
   };
 
   const finish = async () => {
-    const seconds = Math.max(1, (Date.now() - (startedAt || Date.now())) / 1000);
+    const seconds = Math.max(10, (Date.now() - (startedAt || Date.now())) / 1000);
     setBusy(true);
     setError(null);
     try {
@@ -61,6 +61,7 @@ export default function CalibrationModal({ open, sample, profile, onClose, onDon
       return;
     }
     setBusy(true);
+    setError(null);
     try {
       const response = await api.saveProfile({ wpm });
       setResult({ wpm: response.profile.wpm, manual: true });

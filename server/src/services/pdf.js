@@ -86,8 +86,7 @@ export async function updateSermonPdfPath(id, pdfPath, metadata = {}) {
      SET content = jsonb_set(
        jsonb_set(COALESCE(content, '{}'::jsonb), '{pdfPath}', to_jsonb($1::text), true),
        '{pdf}', $2::jsonb, true
-     ),
-         updated_at = NOW()
+     )
      WHERE id = $3`,
     [pdfPath, JSON.stringify({ ...metadata, generatedAt: new Date().toISOString() }), id]
   );
@@ -138,7 +137,7 @@ export async function renderSermonPdf(sermonId, htmlContent, userId = null) {
   const page = await browser.newPage();
 
   try {
-    await page.setContent(htmlContent, { waitUntil: 'networkidle' });
+    await page.setContent(htmlContent, { waitUntil: 'load', timeout: 30_000 });
     await page.pdf({
       path: pdfPath,
       format: 'A4',

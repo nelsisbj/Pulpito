@@ -12,6 +12,32 @@ function getUserId(req) {
   return req.user?.id || req.user?.userId || req.user?.sub || null;
 }
 
+async function ownedSermon(id, userId) {
+  if (!id || !userId) return null;
+  const result = await pool.query(
+    'SELECT * FROM sermons WHERE id = $1 AND user_id = $2',
+    [id, userId]
+  );
+  return result.rows[0] || null;
+}
+
+async function sermonWpm(userId) {
+  if (!userId) return 150;
+  const result = await pool.query('SELECT profile FROM users WHERE id = $1', [userId]);
+  const wpm = Number(result.rows[0]?.profile?.wpm);
+  return wpm >= 40 && wpm <= 400 ? wpm : 150;
+}
+
+function slugPdfName(title) {
+  return String(title || 'sermao')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase()
+    .slice(0, 70) || 'sermao';
+}
+
 // Normaliza os dados do banco para o formato esperado pelo Editor.jsx
 function normalizeSermon(row) {
   if (!row) return null;
@@ -127,7 +153,8 @@ router.get('/:id/print', async (req, res) => {
   try {
     const sermon = await ownedSermon(req.params.id, getUserId(req));
     if (!sermon) return res.status(404).json({ error: 'Sermão não encontrado.' });
-    res.type('html').send(renderPrintHtml(normalizeSermon(sermon), { autoPrint: req.query.auto === '1' }));
+    const wpm = await sermonWpm(getUserId(req));
+    res.type('html').send(renderPrintHtml(normalizeSermon(sermon), { wpm, autoPrint: req.query.auto === '1' }));
   } catch (err) {
     console.error('[sermon print error]', err);
     res.status(500).json({ error: 'Erro ao preparar a impressão.' });
@@ -138,8 +165,10 @@ router.get('/:id/pdf', async (req, res) => {
   try {
     const sermon = await ownedSermon(req.params.id, getUserId(req));
     if (!sermon) return res.status(404).json({ error: 'Sermão não encontrado.' });
-    const pdfPath = await renderSermonPdf(req.params.id, renderPrintHtml(normalizeSermon(sermon)), getUserId(req));
-    res.download(pdfPath, `sermon-${req.params.id}.pdf`);
+    const wpm = await sermonWpm(getUserId(req));
+    const normalized = normalizeSermon(sermon);
+    const pdfPath = await renderSermonPdf(req.params.id, renderPrintHtml(normalized, { wpm }), getUserId(req));
+    res.download(pdfPath, `${slugPdfName(normalized.title)}.pdf`);
   } catch (err) {
     console.error('[sermon pdf error]', err);
     res.status(500).json({ error: 'Não foi possível gerar o PDF. Instale Chromium, Chrome ou Edge, ou configure CHROME_PATH.' });
@@ -191,7 +220,9 @@ router.post('/', async (req, res) => {
       [id, userId, title || 'Sem título', jsonContent]
     );
 
-    res.status(201).json(normalizeSermon(result.rows[0]));
+    const normalized = normalizeSermon(result.rows[0]);
+    schedulePdfBackup(normalized, userId);
+    res.status(201).json(normalized);
   } catch (err) {
     console.error('[sermon create error]', err);
     res.status(500).json({ error: `Erro ao criar sermão: ${err.message}` });
@@ -205,24 +236,34 @@ router.put('/:id', async (req, res) => {
     const userId = getUserId(req);
     if (!userId) return res.status(401).json({ error: 'Sessão inválida.' });
 
-    const { title, theme, sections, tags, content } = req.body || {};
-
-    const jsonContent = JSON.stringify({
-      sections: sections || { introduction: { html: content || '' }, developments: [{ id: 'dev_1', title: 'Ponto 1', html: '' }], conclusion: { html: '' } },
-      theme: theme || '',
-      tags: tags || [],
-    });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+    const contentPatch = {};
+    if (has('sections')) contentPatch.sections = body.sections;
+    if (has('theme')) contentPatch.theme = body.theme;
+    if (has('tags') && Array.isArray(body.tags)) contentPatch.tags = body.tags;
+    if (has('content') && !has('sections')) {
+      contentPatch.sections = {
+        introduction: { html: body.content || '' },
+        developments: [{ id: 'dev_1', title: 'Ponto 1', html: '' }],
+        conclusion: { html: '' },
+      };
+    }
 
     const result = await pool.query(
-      `UPDATE sermons SET title = $1,
-       content = (COALESCE(content, '{}'::jsonb) - 'sections' - 'theme' - 'tags') || $2::jsonb,
-       updated_at = NOW() WHERE id = $3 AND user_id = $4 RETURNING *`,
-      [title || 'Sem título', jsonContent, id, userId]
+      `UPDATE sermons SET
+       title = CASE WHEN $1::boolean THEN $2 ELSE title END,
+       content = COALESCE(content, '{}'::jsonb) || $3::jsonb,
+       updated_at = NOW()
+       WHERE id = $4 AND user_id = $5 RETURNING *`,
+      [has('title'), String(body.title ?? 'Sem título'), JSON.stringify(contentPatch), id, userId]
     );
     if (!result.rows.length) {
       return res.status(404).json({ error: 'Sermão não encontrado.' });
     }
-    res.json(normalizeSermon(result.rows[0]));
+    const normalized = normalizeSermon(result.rows[0]);
+    schedulePdfBackup(normalized, userId);
+    res.json(normalized);
   } catch (err) {
     console.error('[sermon update error]', err);
     res.status(500).json({ error: 'Erro ao atualizar sermão.' });

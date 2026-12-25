@@ -266,6 +266,7 @@ test('estima duração com fator de pausa', () => {
 test('calcula palavras por minuto', () => {
   assert.equal(calculateWpm({ words: 300, seconds: 120 }), 150);
   assert.equal(calculateWpm({ words: 10, seconds: 5 }), null);
+  assert.equal(calculateWpm({ words: 100, seconds: 5 }), null);
 });
 
 test('sanitiza HTML removendo scripts, eventos e spans visuais', () => {

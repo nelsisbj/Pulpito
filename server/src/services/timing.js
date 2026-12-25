@@ -48,5 +48,7 @@ export function calculateWpm({ words, seconds }) {
   const w = Number(words);
   const s = Number(seconds);
   if (!Number.isFinite(w) || !Number.isFinite(s) || w < 20 || s < 10) return null;
-  return Math.round((w / (s / 60)) * 10) / 10;
+  const wpm = w / (s / 60);
+  if (!Number.isFinite(wpm) || wpm < 40 || wpm > 400) return null;
+  return Math.round(wpm);
 }
