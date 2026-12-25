@@ -57,6 +57,13 @@ async function getBrowser() {
   return browserInstance;
 }
 
+export function getPdfBrowserStatus() {
+  return {
+    executable: findBrowserExecutable(),
+    active: Boolean(browserInstance),
+  };
+}
+
 export async function closePdfBrowser() {
   for (const timer of pendingPdfTimers.values()) clearTimeout(timer);
   pendingPdfTimers.clear();
@@ -135,8 +142,8 @@ export function renderPrintHtml(sermon, { wpm = 150, autoPrint = false } = {}) {
   const printScript = autoPrint ? '<script>window.addEventListener("load", () => window.print());</script>' : '';
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(sermon?.title || 'Sermão')} · Púlpito</title><style>
-    *{box-sizing:border-box}body{max-width:760px;margin:40px auto;padding:0 28px;color:#211d17;font:18px/1.75 Georgia,serif}h1{font-size:32px;line-height:1.2;margin:0 0 8px}h2{font:700 13px/1.3 Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid #d8d1c5;padding-bottom:7px;margin:30px 0 12px}.meta,.tags,.references{font:13px/1.6 Arial,sans-serif;color:#655d52}.meta{margin:0}.section-content p{margin:0 0 12px}.section-content blockquote{border-left:3px solid #ad7941;padding-left:14px;color:#51483d}.references{border-top:1px solid #d8d1c5;padding-top:4px;margin-top:30px}.references p{margin:0}.shared-note{font:12px Arial,sans-serif;color:#756b5e;margin-top:36px}@media print{body{margin:0 auto;padding:0;max-width:none}section{break-inside:avoid}}
-    </style></head><body><h1>${escapeHtml(sermon?.title || 'Sem título')}</h1>${sermon?.theme ? `<p class="meta">${escapeHtml(sermon.theme)}</p>` : ''}<p class="meta">${metrics.words} palavras · cerca de ${metrics.minutes} min</p>${tagLine}${body}${referenceList}${printScript}</body></html>`;
+    *{box-sizing:border-box}html{color:#2d2923;background:#fff}body{width:178mm;margin:0 auto;padding:9mm 0 12mm;font:17px/1.72 Georgia,"Times New Roman",serif;color:#2d2923}.document-header{border-bottom:1px solid #d4c8b5;padding:0 0 7mm;margin-bottom:12mm}.brand{font:700 10px/1.2 Arial,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:#a66f34}h1{font-size:31px;line-height:1.12;margin:5mm 0 3mm;font-weight:700;letter-spacing:-.025em}.theme{font:italic 15px/1.45 Georgia,serif;color:#746957}.meta-row{display:flex;gap:6mm;flex-wrap:wrap;margin-top:5mm;font:11px/1.4 Arial,sans-serif;color:#756d61}.meta-row span{border-left:1px solid #d8d1c5;padding-left:5mm}.meta-row span:first-child{border-left:0;padding-left:0}.tags{font:11px/1.5 Arial,sans-serif;color:#7d684f;letter-spacing:.03em;margin:5mm 0 0}section{margin:0 0 10mm;break-inside:auto}h2{font:700 12px/1.35 Arial,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:#95632f;border-bottom:1px solid #e4dccf;padding-bottom:3mm;margin:0 0 5mm;break-after:avoid}.section-content{orphans:3;widows:3}.section-content p{margin:0 0 4mm;text-align:left}.section-content p:last-child{margin-bottom:0}.section-content blockquote{margin:5mm 0;padding:3mm 0 3mm 6mm;border-left:2px solid #b78651;color:#51483d;break-inside:avoid}.section-content ul,.section-content ol{padding-left:6mm;margin:0 0 4mm}.references{border-top:1px solid #d8d1c5;padding-top:5mm;margin-top:12mm}.references h2{border:0;margin-bottom:3mm}.references p{font:12px/1.7 Arial,sans-serif;color:#675f54;margin:0}.shared-note{font:10px Arial,sans-serif;color:#756b5e;margin-top:8mm}@media print{body{padding:0;width:auto}.document-header{break-after:avoid}}
+    </style></head><body><header class="document-header"><div class="brand">Púlpito · Manuscrito</div><h1>${escapeHtml(sermon?.title || 'Sem título')}</h1>${sermon?.theme ? `<div class="theme">${escapeHtml(sermon.theme)}</div>` : ''}<div class="meta-row"><span>${metrics.words} palavras</span><span>Cerca de ${metrics.minutes} min</span><span>${Math.round(wpm)} ppm</span></div>${tagLine}</header><main>${body}${referenceList}</main>${printScript}</body></html>`;
 }
 
 export async function renderSermonPdf(sermonId, htmlContent, userId = null) {
@@ -160,6 +167,8 @@ export async function renderSermonPdf(sermonId, htmlContent, userId = null) {
       format: 'A4',
       margin: { top: '20mm', right: '15mm', bottom: '20mm', left: '15mm' },
       printBackground: true,
+      preferCSSPageSize: false,
+      displayHeaderFooter: false,
     });
 
     await updateSermonPdfPath(sermonId, pdfFileName, { bytes: fs.statSync(pdfPath).size });

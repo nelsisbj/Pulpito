@@ -430,5 +430,7 @@ test('gera HTML de impressão com seções e referências', () => {
   assert.ok(html.includes('Introdução'));
   assert.ok(html.includes('Ponto um'));
   assert.ok(html.includes('Referências citadas'));
+  assert.ok(html.includes('Púlpito · Manuscrito'));
+  assert.ok(html.includes('@media print'));
   assert.ok(!html.includes('<script>'));
 });

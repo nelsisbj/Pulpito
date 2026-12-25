@@ -3,7 +3,7 @@ import { pool } from '../db.js';
 import { authenticateToken } from '../middleware/auth.js';
 import crypto from 'crypto';
 import { sermonMetrics } from '../services/timing.js';
-import { renderPrintHtml, renderSermonPdf, schedulePdfBackup } from '../services/pdf.js';
+import { getPdfBrowserStatus, renderPrintHtml, renderSermonPdf, schedulePdfBackup } from '../services/pdf.js';
 
 const router = Router();
 router.use(authenticateToken);
@@ -137,6 +137,10 @@ router.get('/', async (req, res) => {
   }
 });
 
+router.get('/pdf/status', async (req, res) => {
+  res.json(getPdfBrowserStatus());
+});
+
 router.get('/:id/backup', async (req, res) => {
   try {
     const sermon = await ownedSermon(req.params.id, getUserId(req));
@@ -171,7 +175,8 @@ router.get('/:id/pdf', async (req, res) => {
     res.download(pdfPath, `${slugPdfName(normalized.title)}.pdf`);
   } catch (err) {
     console.error('[sermon pdf error]', err);
-    res.status(500).json({ error: 'Não foi possível gerar o PDF. Instale Chromium, Chrome ou Edge, ou configure CHROME_PATH.' });
+    const detail = err?.message ? ` ${err.message}` : '';
+    res.status(500).json({ error: `Não foi possível gerar o PDF.${detail}` });
   }
 });
 

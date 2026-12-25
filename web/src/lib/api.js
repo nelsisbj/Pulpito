@@ -38,7 +38,7 @@ async function fileRequest(endpoint) {
   const response = await fetch(`${API_BASE}${endpoint}`, { headers });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || 'Não foi possível baixar o arquivo.');
+    throw new Error(data.error || data.message || 'Não foi possível baixar o arquivo.');
   }
   return response;
 }
@@ -156,6 +156,10 @@ export async function sermonBackup(id) {
 
 export async function sermonPrint(id) {
   return (await fileRequest(`/sermons/${encodeURIComponent(id)}/print?auto=1`)).text();
+}
+
+export async function pdfStatus() {
+  return request('/sermons/pdf/status');
 }
 
 // BÍBLIA & AUTOCOMPLETE
@@ -285,6 +289,7 @@ export const api = {
   sermonPdf,
   sermonBackup,
   sermonPrint,
+  pdfStatus,
   chapter,
   search,
   verse,
