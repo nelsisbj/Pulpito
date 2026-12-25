@@ -13,6 +13,7 @@ import musicRoutes from './routes/music.js';
 import shareRoutes, { sharePage, sharePdf } from './routes/share.js';
 import { BibleError } from './providers/bolls.js';
 import { closePdfBrowser } from './services/pdf.js';
+import { ensureChromiumInstalled } from './services/browserInstall.js';
 import authRoutes from './routes/auth.js';
 
 const app = express();
@@ -139,6 +140,7 @@ app.use((err, _req, res, _next) => {
 });
 
 async function start() {
+  await ensureChromiumInstalled();
   await initDb();
   const server = app.listen(PORT, HOST, () => {
     console.log(`\n  Púlpito · API pronta em http://${HOST}:${PORT}`);

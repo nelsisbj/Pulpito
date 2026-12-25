@@ -196,7 +196,7 @@ export default function ExportModal({ open, sermon, onClose }) {
             <div className="export-actions">
               <button className="btn btn-primary btn-sm" onClick={downloadPdf} disabled={busy === 'pdf'}>
                 {busy === 'pdf' ? <span className="spinner" /> : <Icon name="download" size={15} />}
-                Baixar PDF
+                {busy === 'pdf' ? 'Gerando PDF…' : 'Baixar PDF'}
               </button>
               <button className="btn btn-sm" onClick={openPrint} disabled={busy === 'print'}>
                 {busy === 'print' ? <span className="spinner" /> : <Icon name="printer" size={15} />} Imprimir
@@ -222,25 +222,25 @@ export default function ExportModal({ open, sermon, onClose }) {
               </button>
             </div>
           </div>
+        </div>
 
-          <div className="export-card">
-            <span className="export-icon export-icon-muted">
-              <Icon name="file" size={21} />
-            </span>
-            <div className="export-info">
-              <h3>Projeção no Holyrics</h3>
-              <p>
-                Organiza o título, a introdução, os pontos e a conclusão em blocos curtos, separados
-                por linhas em branco para revisar e colar no Holyrics.
-              </p>
-              <div className="export-actions">
-                <button className="btn btn-sm" onClick={copyForHolyrics}>
-                  <Icon name="copy" size={15} /> Copiar texto
-                </button>
-                <button className="btn btn-sm" onClick={downloadForHolyrics}>
-                  <Icon name="download" size={15} /> Baixar .txt
-                </button>
-              </div>
+        <div className="export-card">
+          <span className="export-icon export-icon-muted">
+            <Icon name="file" size={21} />
+          </span>
+          <div className="export-info">
+            <h3>Projeção no Holyrics</h3>
+            <p>
+              Organiza o título, a introdução, os pontos e a conclusão em blocos curtos, separados
+              por linhas em branco para revisar e colar no Holyrics.
+            </p>
+            <div className="export-actions">
+              <button className="btn btn-sm" onClick={copyForHolyrics}>
+                <Icon name="copy" size={15} /> Copiar texto
+              </button>
+              <button className="btn btn-sm" onClick={downloadForHolyrics}>
+                <Icon name="download" size={15} /> Baixar .txt
+              </button>
             </div>
           </div>
         </div>

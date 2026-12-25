@@ -35,12 +35,23 @@ async function fileRequest(endpoint) {
   const headers = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(`${API_BASE}${endpoint}`, { headers });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.error || data.message || 'Não foi possível baixar o arquivo.');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120_000);
+  try {
+    const response = await fetch(`${API_BASE}${endpoint}`, { headers, signal: controller.signal });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || data.message || 'Não foi possível baixar o arquivo.');
+    }
+    return response;
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error('O servidor demorou demais para gerar o arquivo. Verifique o status do serviço no Render e tente novamente.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
   }
-  return response;
 }
 
 // AUTENTICAÇÃO

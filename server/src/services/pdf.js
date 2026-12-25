@@ -1,7 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
-import { AUTO_PDF_ENABLED, CHROME_PATH, PDF_DELAY_MS, PDF_INTERVAL_MS, PDF_DIR } from '../config.js';
+import { AUTO_PDF_ENABLED, PDF_DELAY_MS, PDF_INTERVAL_MS, PDF_DIR } from '../config.js';
 import { pool } from '../db.js';
+import { findBrowserExecutable } from './browserInstall.js';
 import { findReferences } from '../../../shared/references.js';
 import { escapeHtml, sanitizeHtml, stripHtml } from '../lib/html.js';
 import { sermonMetrics } from './timing.js';
@@ -10,27 +11,11 @@ let browserInstance = null;
 const pendingPdfTimers = new Map();
 const lastPdfGenerated = new Map();
 
-function findBrowserExecutable() {
-  const candidates = [
-    CHROME_PATH,
-    process.env.CHROME_PATH,
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    process.env['PROGRAMFILES(X86)'] && path.join(process.env['PROGRAMFILES(X86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/google-chrome',
-  ].filter(Boolean);
-
-  return candidates.find((candidate) => fs.existsSync(candidate)) || null;
-}
-
 async function getBrowser() {
   if (!browserInstance) {
     process.env.PLAYWRIGHT_BROWSERS_PATH = '0';
     const { chromium } = await import('playwright-core');
-    const options = { args: ['--no-sandbox', '--disable-setuid-sandbox'] };
+    const options = { args: ['--no-sandbox', '--disable-setuid-sandbox'], timeout: 20_000 };
     const executablePath = findBrowserExecutable();
     const bundledBrowser = chromium.executablePath();
     const attempts = [
@@ -39,7 +24,6 @@ async function getBrowser() {
         ? [{ label: 'Chromium instalado pelo Púlpito', launch: { executablePath: bundledBrowser } }]
         : []),
       { label: 'Chromium completo do Playwright', launch: { channel: 'chromium' } },
-      { label: 'Chromium do Playwright', launch: {} },
       { label: 'Chrome', launch: { channel: 'chrome' } },
       { label: 'Edge', launch: { channel: 'msedge' } },
     ];
