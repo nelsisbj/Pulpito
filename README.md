@@ -240,6 +240,9 @@ pnpm start
 Acesse <http://127.0.0.1:4000>. O Express serve o build do Vite.
 O build instala o Chromium headless dentro de `node_modules` para gerar PDFs,
 inclusive em hospedagens Linux sem Chrome pré-instalado.
+No Render, use `pnpm build` como Build Command e `pnpm start` como Start
+Command (ou os equivalentes `npm run build` e `npm start`). O Start Command
+também verifica e instala o Chromium se ele não estiver no pacote do build.
 O `server/public/` é gerado pelo build e não é versionado.
 
 ### Primeiro uso
